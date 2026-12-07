@@ -1,0 +1,36 @@
+{
+  "manifestVersion": 5,
+  "id": "com.demon.assetsmanager",
+  "name": "Demon Assets Manager",
+  "version": "1.0.0",
+  "description": "Demon Assets Manager - Ultra-fast Asset & MOGRT Manager for Premiere Pro with instant preview, subfolder sorting, and 1-click timeline drop.",
+  "main": "index.html",
+  "host": {
+    "app": "ppro",
+    "minVersion": "23.0.0"
+  },
+  "entrypoints": [
+    {
+      "type": "panel",
+      "id": "demonAssetsManagerPanel",
+      "label": {
+        "default": "Demon Assets Manager"
+      },
+      "minimumSize": {
+        "width": 300,
+        "height": 450
+      },
+      "preferredDockedSize": {
+        "width": 360,
+        "height": 620
+      }
+    }
+  ],
+  "requiredPermissions": {
+    "localFileSystem": "fullAccess",
+    "network": {
+      "domains": "all"
+    },
+    "clipboard": "readAndWrite"
+  }
+}
