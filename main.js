@@ -30,6 +30,8 @@
     audioContext: null,
     audioElement: new Audio(),
     audioScrubElement: new Audio(),
+    audioHoverElement: new Audio(),
+    hoverPlayAssetId: null,
     audioScrubSourceUrl: "",
     audioScrubAssetId: "",
     audioScrubPendingRatio: 0,
@@ -49,6 +51,11 @@
     selectedMogrtRenderIds: new Set(),
     selectedAssetIds: new Set(),
     lastSelectedAnchorId: null,
+    focusedTreeAssetId: null,
+    selectedTreeAssetIds: new Set(),
+    lastClickedTreeAssetId: null,
+    lastSelectionContext: "preview",
+    deletingFolders: [],
     undoStack: [],
     redoStack: [],
     selectedFoldersForDelete: new Set(),
@@ -59,7 +66,8 @@
     deletingAssets: [],
     isBatchRendering: false,
     customFolders: { sfx: [], transition: [], mogrt: [], music: [], overlay: [] },
-    subfolderEditMode: false
+    subfolderEditMode: false,
+    lastSharedSyncAt: 0
   };
 
   const PREMADE_SUBFOLDERS = new Set([
@@ -68,39 +76,8 @@
     "Cinematic", "Upbeat Vlog", "Film & Grain", "Light Leaks & Dust", "VHS", "Unsorted"
   ]);
 
-  // Preset Starter Library
-  const PRESET_ASSETS = [
-    // SFX
-    { id: "sfx_1", name: "Fast Air Whoosh 01.wav", cleanName: "Fast Air Whoosh 01", category: "sfx", subfolder: "Whooshes", extension: "WAV", tags: ["whoosh", "fast", "air"], duration: "0:01", isPreset: true, synthType: "whoosh" },
-    { id: "sfx_2", name: "Deep Cinematic Impact.wav", cleanName: "Deep Cinematic Impact", category: "sfx", subfolder: "Impacts", extension: "WAV", tags: ["impact", "cinematic", "bass"], duration: "0:03", isPreset: true, synthType: "impact" },
-    { id: "sfx_3", name: "Clean UI Pop Notification.wav", cleanName: "Clean UI Pop Notification", category: "sfx", subfolder: "UI & Clicks", extension: "WAV", tags: ["pop", "click", "ui"], duration: "0:01", isPreset: true, synthType: "pop" },
-    { id: "sfx_4", name: "Correct Ding Bell.wav", cleanName: "Correct Ding Bell", category: "sfx", subfolder: "UI & Clicks", extension: "WAV", tags: ["ding", "bell", "success"], duration: "0:02", isPreset: true, synthType: "ding" },
-    { id: "sfx_5", name: "Digital Cyber Glitch.wav", cleanName: "Digital Cyber Glitch", category: "sfx", subfolder: "Glitches", extension: "WAV", tags: ["glitch", "cyber", "laser"], duration: "0:02", isPreset: true, synthType: "glitch" },
-    { id: "sfx_6", name: "Tension Tension Riser.wav", cleanName: "Tension Tension Riser", category: "sfx", subfolder: "Impacts", extension: "WAV", tags: ["riser", "tension", "build"], duration: "0:04", isPreset: true, synthType: "riser" },
-
-    // Transitions
-    { id: "tr_1", name: "Smooth Zoom In Whip.mov", cleanName: "Smooth Zoom In Whip", category: "transition", subfolder: "Whip & Zoom", extension: "MOV", tags: ["zoom", "whip", "fast"], duration: "0:01", isPreset: true, previewType: "video" },
-    { id: "tr_2", name: "RGB Split Glitch Cut.mov", cleanName: "RGB Split Glitch Cut", category: "transition", subfolder: "Glitch Cuts", extension: "MOV", tags: ["glitch", "rgb", "cut"], duration: "0:01", isPreset: true, previewType: "video" },
-    { id: "tr_3", name: "Camera Flash & Light Leak.mov", cleanName: "Camera Flash & Light Leak", category: "transition", subfolder: "Light Leaks", extension: "MOV", tags: ["light leak", "flash", "smooth"], duration: "0:02", isPreset: true, previewType: "video" },
-    { id: "tr_4", name: "Fast Pan Slide Right.mov", cleanName: "Fast Pan Slide Right", category: "transition", subfolder: "Whip & Zoom", extension: "MOV", tags: ["pan", "slide"], duration: "0:01", isPreset: true, previewType: "video" },
-
-    // BG Music
-    { id: "bgm_1", name: "Chill Lofi Morning Coffee.mp3", cleanName: "Chill Lofi Morning Coffee", category: "music", subfolder: "Chill Lofi", extension: "MP3", tags: ["lofi", "chill", "relax"], duration: "2:15", isPreset: true, synthType: "lofi" },
-    { id: "bgm_2", name: "Epic Cinematic Orchecal.mp3", cleanName: "Epic Cinematic Orchestral", category: "music", subfolder: "Cinematic", extension: "MP3", tags: ["cinematic", "dramatic", "epic"], duration: "1:48", isPreset: true, synthType: "cinematic" },
-    { id: "bgm_3", name: "Modern Upbeat Vlog Beat.mp3", cleanName: "Modern Upbeat Vlog Beat", category: "music", subfolder: "Upbeat Vlog", extension: "MP3", tags: ["upbeat", "vlog", "energetic"], duration: "2:02", isPreset: true, synthType: "upbeat" },
-
-    // Overlays
-    { id: "ov_1", name: "Vintage 16mm Film Grain.mp4", cleanName: "Vintage 16mm Film Grain", category: "overlay", subfolder: "Film & Grain", extension: "MP4", tags: ["film grain", "retro", "vintage"], duration: "0:10", isPreset: true, previewType: "video" },
-    { id: "ov_2", name: "Golden Bokeh Light Leaks.mp4", cleanName: "Golden Bokeh Light Leaks", category: "overlay", subfolder: "Light Leaks & Dust", extension: "MP4", tags: ["light leak", "bokeh", "particles"], duration: "0:08", isPreset: true, previewType: "video" },
-    { id: "ov_3", name: "VHS Static & Distortion.mp4", cleanName: "VHS Static & Distortion", category: "overlay", subfolder: "VHS", extension: "MP4", tags: ["vhs", "glitch", "retro"], duration: "0:05", isPreset: true, previewType: "video" },
-    { id: "ov_4", name: "Floating Dust Particles.mp4", cleanName: "Floating Dust Particles", category: "overlay", subfolder: "Light Leaks & Dust", extension: "MP4", tags: ["particles", "dust", "ambient"], duration: "0:12", isPreset: true, previewType: "video" },
-
-    // MOGRTs
-    { id: "mgt_1", name: "Minimal Clean Lower Third.mogrt", cleanName: "Minimal Clean Lower Third", category: "mogrt", subfolder: "Lower Thirds", extension: "MOGRT", tags: ["lower third", "title", "minimal", "name"], duration: "0:05", isPreset: true, previewType: "video" },
-    { id: "mgt_2", name: "Bold Kinetic Title Intro.mogrt", cleanName: "Bold Kinetic Title Intro", category: "mogrt", subfolder: "Titles & Intros", extension: "MOGRT", tags: ["title", "bold", "kinetic", "intro"], duration: "0:06", isPreset: true, previewType: "video" },
-    { id: "mgt_3", name: "YouTube Subscribe & Bell Callout.mogrt", cleanName: "YouTube Subscribe & Bell Callout", category: "mogrt", subfolder: "Callouts", extension: "MOGRT", tags: ["subscribe", "youtube", "bell", "callout"], duration: "0:04", isPreset: true, previewType: "video" },
-    { id: "mgt_4", name: "Cyber Tech HUD Callout.mogrt", cleanName: "Cyber Tech HUD Callout", category: "mogrt", subfolder: "Callouts", extension: "MOGRT", tags: ["cyber", "hud", "callout", "tech"], duration: "0:05", isPreset: true, previewType: "video" }
-  ];
+  // Empty by default: only main categories are shown until user imports/creates folders
+  const PRESET_ASSETS = [];
 
   // DOM Elements
   const els = {
@@ -236,6 +213,7 @@
       if (state.audioScrubAssetId) state.audioScrubPositions.set(state.audioScrubAssetId, targetTime);
       try { scrubAudio.currentTime = targetTime; } catch (e) {}
     });
+    syncFromSharedLibrary(false);
     loadFavorites();
     loadCustomFolders();
     loadDefaultAssets();
@@ -250,6 +228,9 @@
     updateHostConnectionStatus();
     checkAppUpdates();
     attachEventListeners();
+    window.addEventListener("focus", () => {
+      syncFromSharedLibrary(true);
+    });
     setupResizer();
     setupSidebarResizer();
     renderSubfolders();
@@ -268,7 +249,7 @@
     if (result.connected) {
       badge.innerHTML = connectedSvg;
       badge.style.color = "#55d98a";
-      badge.title = `Connected · Premiere Pro ${result.version || ""}${result.projectOpen ? " · project open" : " · no project"}`;
+      badge.title = `Connected · ${result.host || "Premiere Pro"} ${result.version || ""}${result.projectOpen ? " · project open" : " · no project"}`;
     } else {
       badge.innerHTML = disconnectedSvg;
       badge.style.color = "#ff7777";
@@ -287,8 +268,8 @@
     const info = await PProBridge.checkForUpdates();
     if (!info || !info.available) return;
 
-    textEl.textContent = `🔔 Update v${info.latestVersion} available — ${info.notes}`;
-    textEl.title = textEl.textContent;
+    textEl.textContent = `🔔 Update v${info.latestVersion} available`;
+    textEl.title = info.notes ? `Update v${info.latestVersion} — ${info.notes}` : textEl.textContent;
     banner.style.display = "flex";
 
     if (dismissBtn) {
@@ -314,35 +295,40 @@
     };
   }
 
+  let _statusDotTimer = null;
   function updateGlobalRenderStatusDot() {
     if (!els.btnLoadStatus || els.btnLoadStatus.classList.contains("loading")) return;
-    const unrendered = state.assets.filter(a => isPreviewRenderSupported(a) && !isMogrtPreviewRendered(a));
-    const anyUnrendered = unrendered.length > 0;
-    els.btnLoadStatus.classList.toggle("needs-render", anyUnrendered);
-    if (anyUnrendered) {
-      const folderNames = Array.from(new Set(unrendered.map(a => `${a.category}${a.subfolder ? "/" + a.subfolder : ""}`))).slice(0, 3);
-      els.btnLoadStatus.title = `${unrendered.length} asset(s) need rendering (${folderNames.join(", ")}${unrendered.length > 3 ? ", ..." : ""})`;
-    } else {
-      els.btnLoadStatus.title = `All previews rendered (${state.assets.length} assets loaded) — Click for Help`;
-    }
-
-    const unrenderedByCat = new Set(unrendered.map(a => a.category));
-    const hasFavUnrendered = unrendered.some(a => state.favorites.has(a.id));
-    document.querySelectorAll("#topCategoryBar .top-cat-btn").forEach(btn => {
-      const cat = btn.dataset.category;
-      const needsRender = cat === "favorite" ? hasFavUnrendered : unrenderedByCat.has(cat);
-      const wrap = btn.querySelector(".top-cat-icon-wrap");
-      if (!wrap) return;
-      let dot = wrap.querySelector(".top-cat-render-dot");
-      if (needsRender && !dot) {
-        dot = document.createElement("span");
-        dot.className = "top-cat-render-dot";
-        dot.setAttribute("aria-hidden", "true");
-        wrap.appendChild(dot);
-      } else if (!needsRender && dot) {
-        dot.remove();
+    clearTimeout(_statusDotTimer);
+    _statusDotTimer = setTimeout(() => {
+      if (!els.btnLoadStatus || els.btnLoadStatus.classList.contains("loading")) return;
+      const unrendered = state.assets.filter(a => isPreviewRenderSupported(a) && !isMogrtPreviewRendered(a));
+      const anyUnrendered = unrendered.length > 0;
+      els.btnLoadStatus.classList.toggle("needs-render", anyUnrendered);
+      if (anyUnrendered) {
+        const folderNames = Array.from(new Set(unrendered.map(a => `${a.category}${a.subfolder ? "/" + a.subfolder : ""}`))).slice(0, 3);
+        els.btnLoadStatus.title = `${unrendered.length} asset(s) need rendering (${folderNames.join(", ")}${unrendered.length > 3 ? ", ..." : ""})`;
+      } else {
+        els.btnLoadStatus.title = `All previews rendered (${state.assets.length} assets loaded) — Click for Help`;
       }
-    });
+
+      const unrenderedByCat = new Set(unrendered.map(a => a.category));
+      const hasFavUnrendered = unrendered.some(a => state.favorites.has(a.id));
+      document.querySelectorAll("#topCategoryBar .top-cat-btn").forEach(btn => {
+        const cat = btn.dataset.category;
+        const needsRender = cat === "favorite" ? hasFavUnrendered : unrenderedByCat.has(cat);
+        const wrap = btn.querySelector(".top-cat-icon-wrap");
+        if (!wrap) return;
+        let dot = wrap.querySelector(".top-cat-render-dot");
+        if (needsRender && !dot) {
+          dot = document.createElement("span");
+          dot.className = "top-cat-render-dot";
+          dot.setAttribute("aria-hidden", "true");
+          wrap.appendChild(dot);
+        } else if (!needsRender && dot) {
+          dot.remove();
+        }
+      });
+    }, 120);
   }
 
   function setAssetsLoadStatus(isReady) {
@@ -379,9 +365,68 @@
     }
   }
 
+  const SHARED_STORAGE_KEYS = [
+    "demon_custom_imported_assets",
+    "premiere_custom_subfolders",
+    "premiere_asset_mgr_favorites",
+    "demon_asset_folder_overrides",
+    "demon_deleted_asset_ids",
+    "demon_renamed_subfolders",
+    "demon_renamed_main_categories",
+    "demon_preview_cache_dir",
+    "demon_audio_volume"
+  ];
+
+  let _sharedSaveTimer = null;
+  function persistSharedLibrary() {
+    if (typeof PProBridge === "undefined" || !PProBridge.saveSharedLibrary) return;
+    clearTimeout(_sharedSaveTimer);
+    _sharedSaveTimer = setTimeout(() => {
+      try {
+        const payload = {};
+        SHARED_STORAGE_KEYS.forEach(k => {
+          const val = localStorage.getItem(k);
+          if (val !== null) payload[k] = val;
+        });
+        if (PProBridge.saveSharedLibrary(payload)) {
+          state.lastSharedSyncAt = Date.now();
+        }
+      } catch (e) {}
+    }, 200);
+  }
+
+  function syncFromSharedLibrary(reloadUI = false) {
+    if (typeof PProBridge === "undefined" || !PProBridge.loadSharedLibrary) return;
+    const shared = PProBridge.loadSharedLibrary();
+    if (!shared) {
+      persistSharedLibrary();
+      return;
+    }
+    if (shared.updatedAt && shared.updatedAt <= state.lastSharedSyncAt) return;
+    try {
+      SHARED_STORAGE_KEYS.forEach(k => {
+        if (Object.prototype.hasOwnProperty.call(shared, k) && typeof shared[k] === "string") {
+          localStorage.setItem(k, shared[k]);
+        }
+      });
+      state.lastSharedSyncAt = shared.updatedAt || Date.now();
+      if (reloadUI) {
+        loadFavorites();
+        loadCustomFolders();
+        loadDefaultAssets();
+        renderSubfolders();
+        renderBreadcrumbs();
+        renderTags();
+        renderAssets();
+        updateGlobalRenderStatusDot();
+      }
+    } catch (e) {}
+  }
+
   function saveCustomFolders() {
     try {
       localStorage.setItem("premiere_custom_subfolders", JSON.stringify(state.customFolders));
+      persistSharedLibrary();
     } catch (e) {
       console.warn("Could not save custom folders", e);
     }
@@ -402,9 +447,51 @@
   function saveFavorites() {
     try {
       localStorage.setItem("premiere_asset_mgr_favorites", JSON.stringify(Array.from(state.favorites)));
+      persistSharedLibrary();
     } catch (e) {
       console.warn("Could not save favorites", e);
     }
+  }
+
+  function getAssetDedupeKey(asset) {
+    if (!asset) return "";
+    const cat = String(asset.category || "").toLowerCase().trim();
+    const rawPath = String(asset.nativePath || asset.filePath || "").replace(/\\/g, "/").trim().toLowerCase();
+    if (rawPath && (rawPath.includes("/") || rawPath.includes(":"))) {
+      return `${cat}::path::${rawPath}`;
+    }
+    const sub = String(asset.subfolder || "").trim().toLowerCase();
+    const name = String(asset.name || "").trim().toLowerCase();
+    return `${cat}::sub::${sub}::${name}`;
+  }
+
+  function dedupeAssetsList(list) {
+    const seen = new Set();
+    const result = [];
+    for (const a of list) {
+      if (!a) continue;
+      const key = getAssetDedupeKey(a);
+      if (key && seen.has(key)) continue;
+      if (key) seen.add(key);
+      result.push(a);
+    }
+    return result;
+  }
+
+  function filterUniqueNewAssets(newAssets) {
+    const existingKeys = new Set(state.assets.map(getAssetDedupeKey).filter(Boolean));
+    const unique = [];
+    let skippedDupes = 0;
+    for (const a of newAssets) {
+      const key = getAssetDedupeKey(a);
+      if (key && existingKeys.has(key)) {
+        skippedDupes++;
+        continue;
+      }
+      if (key) existingKeys.add(key);
+      unique.push(a);
+    }
+    return { unique, skippedDupes };
   }
 
   // Load preset + imported custom assets + folder overrides
@@ -437,14 +524,20 @@
     } catch (e) {}
     state.deletedAssetIds = new Set(deletedIds);
 
-    const all = [...PRESET_ASSETS, ...imported].filter(a => !state.deletedAssetIds.has(a.id));
-    all.forEach(a => {
+    const filtered = [...PRESET_ASSETS, ...imported].filter(a => !a.isPreset && !state.deletedAssetIds.has(a.id));
+    filtered.forEach(a => {
       if (Object.prototype.hasOwnProperty.call(folderOverrides, a.id)) {
         a.subfolder = folderOverrides[a.id];
       }
     });
 
+    const all = dedupeAssetsList(filtered);
     state.assets = all;
+    if (all.length < filtered.length) {
+      try {
+        localStorage.setItem("demon_custom_imported_assets", JSON.stringify(all.filter(a => a.isCustom)));
+      } catch (e) {}
+    }
     updateCounts();
   }
 
@@ -452,6 +545,7 @@
     try {
       const customOnly = state.assets.filter(a => a.isCustom);
       localStorage.setItem("demon_custom_imported_assets", JSON.stringify(customOnly));
+      persistSharedLibrary();
     } catch (e) {
       console.warn("Could not save custom assets", e);
     }
@@ -460,6 +554,7 @@
   function saveFolderOverrides() {
     try {
       localStorage.setItem("demon_asset_folder_overrides", JSON.stringify(state.assetFolderOverrides));
+      persistSharedLibrary();
     } catch (e) {
       console.warn("Could not save folder overrides", e);
     }
@@ -547,9 +642,14 @@
 
       topCatBar.querySelectorAll(".top-cat-btn").forEach(btn => {
         btn.addEventListener("click", () => {
+          if (state.activeCategory) {
+            state.lastFolderByCategory[state.activeCategory] = state.activeFolder;
+          }
           state.activeCategory = btn.dataset.category;
-          state.activeFolder = "all";
-          state.selectedSubfolders = new Set();
+          state.activeFolder = state.lastFolderByCategory[state.activeCategory] || "all";
+          state.selectedSubfolders = state.activeFolder !== "all" ? new Set([state.activeFolder]) : new Set();
+          state.focusedTreeAssetId = null;
+          state.selectedAsset = null;
           state.activeTag = "all";
           renderSubfolders();
           renderBreadcrumbs();
@@ -568,8 +668,8 @@
 
       if (cat === "favorite") {
         catAssets.forEach(a => {
-          const isSel = state.selectedAsset && state.selectedAsset.id === a.id;
-          html += `<button class="tree-asset-btn ${isSel ? "selected" : ""}" data-id="${a.id}" title="${a.name}">${a.cleanName || a.name}</button>`;
+          const isSel = (state.selectedAsset && state.selectedAsset.id === a.id) || state.selectedTreeAssetIds.has(a.id);
+          html += `<button class="tree-asset-btn ${isSel ? "selected" : ""}" data-id="${a.id}" draggable="true" title="${a.name}">${a.cleanName || a.name}</button>`;
         });
       } else {
         const folderSet = new Set(state.customFolders[cat] || []);
@@ -582,15 +682,22 @@
 
         function renderFolderNode(f, depth) {
           const subAssets = catAssets.filter(a => a.subfolder === f);
+          const childPrefix = f + " / ";
+          const directChildren = allFolders.filter(cf => cf.startsWith(childPrefix) && !cf.slice(childPrefix.length).includes(" / "));
+          const directFolderCount = directChildren.length;
           const subKey = `${cat}::${f}`;
           const isSubExpanded = state.expandedSubfolders.has(subKey);
           const isSubActive = state.activeFolder === f || (state.selectedSubfolders && state.selectedSubfolders.has(f));
           const displayTitle = f.includes(" / ") ? f.split(" / ").pop() : f;
           const padLeft = 8 + depth * 16;
           const folderRowTag = state.subfolderEditMode ? "div" : "button";
+          const countLabel = directFolderCount > 0 ? `${directFolderCount}f · ${subAssets.length}` : `${subAssets.length}`;
+          const countTitle = directFolderCount > 0
+            ? `${directFolderCount} direct subfolder(s), ${subAssets.length} asset(s)`
+            : `${subAssets.length} asset(s)`;
 
           html += `
-            <${folderRowTag} class="tree-sub-btn ${isSubActive ? "active" : ""}" data-category="${cat}" data-folder="${f}" title="${f}" style="padding-left:${padLeft}px;" ${state.subfolderEditMode ? 'role="button" tabindex="0"' : ""}>
+            <${folderRowTag} class="tree-sub-btn ${isSubActive ? "active" : ""}" data-category="${cat}" data-folder="${f}" draggable="true" title="${f}" style="padding-left:${padLeft}px;" ${state.subfolderEditMode ? 'role="button" tabindex="0"' : ""}>
               <span style="display:flex; align-items:center; gap:6px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
                 ${chevronSvg(isSubExpanded)}
                 ${folderSvg}
@@ -598,20 +705,18 @@
               </span>
               ${state.subfolderEditMode
                 ? `<span class="folder-edit-controls"><input type="checkbox" class="subfolder-delete-checkbox" data-category="${cat}" data-folder="${f}" ${state.selectedFoldersForDelete.has(`${cat}::${f}`) ? "checked" : ""} title="Select ${f} for deletion" aria-label="Select ${f} for deletion"><span class="sub-inline-rename" data-category="${cat}" data-folder="${f}" title="Rename ${f}" role="button" tabindex="0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" fill="currentColor" fill-opacity="0.18"/></svg></span></span>`
-                : `<span class="tree-count">${subAssets.length}</span>`}
+                : `<span class="tree-count" title="${countTitle}">${countLabel}</span>`}
             </${folderRowTag}>
           `;
 
           if (isSubExpanded) {
-            const childPrefix = f + " / ";
-            const directChildren = allFolders.filter(cf => cf.startsWith(childPrefix) && !cf.slice(childPrefix.length).includes(" / "));
             directChildren.forEach(cf => renderFolderNode(cf, depth + 1));
 
             if (subAssets.length > 0) {
               html += `<div class="tree-asset-list" style="padding-left:${padLeft + 14}px;">`;
               subAssets.forEach(a => {
-                const isSel = state.selectedAsset && state.selectedAsset.id === a.id;
-                html += `<button class="tree-asset-btn ${isSel ? "selected" : ""}" data-id="${a.id}" title="${a.name} (Double-click to Timeline)">${a.cleanName || a.name}</button>`;
+                const isSel = (state.selectedAsset && state.selectedAsset.id === a.id) || state.selectedTreeAssetIds.has(a.id);
+                html += `<button class="tree-asset-btn ${isSel ? "selected" : ""}" data-id="${a.id}" draggable="true" title="${a.name} (Double-click to Timeline)">${a.cleanName || a.name}</button>`;
               });
               html += `</div>`;
             }
@@ -624,16 +729,81 @@
 
     els.treeList.innerHTML = html;
 
-    // Allow assets to be dropped directly onto a folder in the sidebar tree.
+    // Allow assets to be dropped onto a folder, and subfolders to be reordered via drag & drop.
+    const getParentPrefix = (f) => (f && f.includes(" / ")) ? f.slice(0, f.lastIndexOf(" / ")) : "";
     els.treeList.querySelectorAll(".tree-sub-btn").forEach(folderBtn => {
+      folderBtn.addEventListener("dragstart", (e) => {
+        if (e.target && e.target.closest && e.target.closest(".tree-asset-btn")) return;
+        const cat = folderBtn.dataset.category;
+        const folder = folderBtn.dataset.folder;
+        if (!cat || !folder || folder === "all") return;
+        state.draggingSubfolder = { category: cat, folder };
+        e.dataTransfer.setData("application/x-demon-subfolder", JSON.stringify({ category: cat, folder }));
+        e.dataTransfer.effectAllowed = "move";
+        folderBtn.classList.add("dragging");
+      });
+      folderBtn.addEventListener("dragend", () => {
+        state.draggingSubfolder = null;
+        folderBtn.classList.remove("dragging");
+        els.treeList.querySelectorAll(".tree-sub-btn").forEach(b => b.classList.remove("drop-before", "drop-after", "drop-target"));
+      });
       folderBtn.addEventListener("dragover", (e) => {
-        if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("application/x-demon-asset-id")) return;
+        const types = Array.from((e.dataTransfer && e.dataTransfer.types) || []);
+        if (types.includes("application/x-demon-subfolder") && state.draggingSubfolder) {
+          const targetCat = folderBtn.dataset.category;
+          const targetFolder = folderBtn.dataset.folder;
+          if (state.draggingSubfolder.category !== targetCat || state.draggingSubfolder.folder === targetFolder) return;
+          if (getParentPrefix(state.draggingSubfolder.folder) !== getParentPrefix(targetFolder)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "move";
+          const rect = folderBtn.getBoundingClientRect();
+          const isBefore = e.clientY < rect.top + rect.height / 2;
+          folderBtn.classList.toggle("drop-before", isBefore);
+          folderBtn.classList.toggle("drop-after", !isBefore);
+          return;
+        }
+        if (!e.dataTransfer || !types.includes("application/x-demon-asset-id")) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = "move";
         folderBtn.classList.add("drop-target");
       });
-      folderBtn.addEventListener("dragleave", () => folderBtn.classList.remove("drop-target"));
+      folderBtn.addEventListener("dragleave", () => {
+        folderBtn.classList.remove("drop-target", "drop-before", "drop-after");
+      });
       folderBtn.addEventListener("drop", (e) => {
+        const subRaw = e.dataTransfer && e.dataTransfer.getData("application/x-demon-subfolder");
+        if (subRaw || state.draggingSubfolder) {
+          let draggedSub = state.draggingSubfolder;
+          if (subRaw) {
+            try { draggedSub = JSON.parse(subRaw); } catch (err) {}
+          }
+          const targetCat = folderBtn.dataset.category;
+          const targetFolder = folderBtn.dataset.folder;
+          const rect = folderBtn.getBoundingClientRect();
+          const isBefore = e.clientY < rect.top + rect.height / 2;
+          folderBtn.classList.remove("drop-before", "drop-after", "drop-target");
+          state.draggingSubfolder = null;
+
+          if (!draggedSub || draggedSub.category !== targetCat || draggedSub.folder === targetFolder) return;
+          if (getParentPrefix(draggedSub.folder) !== getParentPrefix(targetFolder)) return;
+
+          e.preventDefault();
+          e.stopPropagation();
+
+          const cat = targetCat;
+          const folderSet = new Set(state.customFolders[cat] || []);
+          state.assets.forEach(a => { if (a.category === cat && a.subfolder) folderSet.add(a.subfolder); });
+          const ordered = Array.from(folderSet).filter(f => f !== draggedSub.folder);
+          const targetIdx = ordered.indexOf(targetFolder);
+          if (targetIdx === -1) return;
+          ordered.splice(isBefore ? targetIdx : targetIdx + 1, 0, draggedSub.folder);
+          state.customFolders[cat] = ordered;
+          saveCustomFolders();
+          renderSubfolders();
+          showToast("↕️ Subfolder order updated!");
+          return;
+        }
+
         const assetId = e.dataTransfer && e.dataTransfer.getData("application/x-demon-asset-id");
         if (!assetId) return;
         e.preventDefault();
@@ -1217,21 +1387,35 @@
           showToast("⚠️ Koi folder select nahi hua.");
           return;
         }
-        const deletingUnsorted = selectedFolders.some(({ category, folder }) => folder === "Unsorted" && foldersToDelete.has(`${category}::Unsorted`));
-        if (!confirm(`${selectedFolders.length} selected folder(s) delete karein? Nested folders bhi delete honge. Assets Unsorted me jayenge; Unsorted khud delete ho to assets Root me jayenge.`)) {
+        if (!confirm(`${selectedFolders.length} selected folder(s) aur unke andar ke saare assets ko extension se delete karein?`)) {
           return;
         }
         Object.keys(state.customFolders).forEach(category => {
           state.customFolders[category] = (state.customFolders[category] || []).filter(folder => !foldersToDelete.has(`${category}::${folder}`));
         });
-        let movedAssets = 0;
+        let deletedCount = 0;
+        const remainingAssets = [];
         state.assets.forEach(a => {
           if (a.category && foldersToDelete.has(`${a.category}::${a.subfolder}`)) {
-            a.subfolder = deletingUnsorted ? "" : "Unsorted";
-            state.assetFolderOverrides[a.id] = a.subfolder;
-            movedAssets++;
+            if (state.currentPlayingAsset && state.currentPlayingAsset.id === a.id) {
+              stopAudioPlayback();
+            }
+            state.deletedAssetIds.add(a.id);
+            state.favorites.delete(a.id);
+            state.selectedAssetIds.delete(a.id);
+            state.selectedMogrtRenderIds.delete(a.id);
+            delete state.assetFolderOverrides[a.id];
+            if (state.selectedAsset && state.selectedAsset.id === a.id) state.selectedAsset = null;
+            deletedCount++;
+          } else {
+            remainingAssets.push(a);
           }
         });
+        state.assets = remainingAssets;
+        try {
+          localStorage.setItem("demon_deleted_asset_ids", JSON.stringify(Array.from(state.deletedAssetIds)));
+        } catch (e) {}
+        saveFavorites();
         saveCustomFolders();
         saveFolderOverrides();
         try {
@@ -1243,12 +1427,13 @@
         state.expandedSubfolders = new Set(Array.from(state.expandedSubfolders).filter(key => !foldersToDelete.has(key)));
         if (selectedFolders.some(({ category, folder }) => state.activeCategory === category && (state.activeFolder === folder || state.activeFolder.startsWith(folder + " / ")))) state.activeFolder = "all";
         saveCustomImportedAssets();
+        updateCounts();
         renderSubfolders();
         renderBreadcrumbs();
         renderAssets();
         btnDeleteSubfolder.disabled = true;
         btnDeleteSubfolder.title = "Select subfolders to delete";
-        showToast(`🗑️ ${selectedFolders.length} folder(s) deleted; ${movedAssets} asset(s) moved to Unsorted.`);
+        showToast(`🗑️ ${selectedFolders.length} folder(s) aur ${deletedCount} asset(s) delete ho gaye!`);
       });
     }
 
@@ -1358,6 +1543,20 @@
         if (subBtn) {
           const cat = subBtn.dataset.category;
           const folder = subBtn.dataset.folder;
+          if (e.target.closest(".tree-chevron") && cat && folder && folder !== "all") {
+            e.stopPropagation();
+            const subKey = `${cat}::${folder}`;
+            if (state.expandedSubfolders.has(subKey)) state.expandedSubfolders.delete(subKey);
+            else state.expandedSubfolders.add(subKey);
+            renderSubfolders();
+            return;
+          }
+          state.lastSelectionContext = "sidebar-folders";
+          state.selectedTreeAssetIds.clear();
+          state.focusedTreeAssetId = null;
+          state.selectedAsset = null;
+          els.treeList.querySelectorAll(".tree-asset-btn").forEach(b => b.classList.remove("selected"));
+
           if (e.shiftKey && state.lastClickedSubfolder && cat === state.activeCategory) {
             const allBtns = Array.from(els.treeList.querySelectorAll(`.tree-sub-btn[data-category="${cat}"]`));
             const idx1 = allBtns.findIndex(b => b.dataset.folder === state.lastClickedSubfolder);
@@ -1365,17 +1564,41 @@
             if (idx1 !== -1 && idx2 !== -1) {
               const startIdx = Math.min(idx1, idx2);
               const endIdx = Math.max(idx1, idx2);
-              state.selectedSubfolders = new Set();
+              if (!state.selectedSubfolders) state.selectedSubfolders = new Set();
               for (let i = startIdx; i <= endIdx; i++) {
                 state.selectedSubfolders.add(allBtns[i].dataset.folder);
               }
               state.activeCategory = cat;
               state.activeFolder = folder;
-              renderSubfolders();
+              els.treeList.querySelectorAll(".tree-sub-btn").forEach(b => {
+                b.classList.toggle("active", b.dataset.category === cat && state.selectedSubfolders.has(b.dataset.folder));
+              });
+              renderBreadcrumbs();
+              renderTags();
               renderAssets();
               return;
             }
           }
+
+          if ((e.ctrlKey || e.metaKey) && cat === state.activeCategory) {
+            if (!state.selectedSubfolders) state.selectedSubfolders = new Set();
+            if (state.selectedSubfolders.has(folder)) {
+              state.selectedSubfolders.delete(folder);
+            } else {
+              state.selectedSubfolders.add(folder);
+              state.lastClickedSubfolder = folder;
+            }
+            const remaining = Array.from(state.selectedSubfolders);
+            state.activeFolder = remaining.length > 0 ? remaining[remaining.length - 1] : "all";
+            els.treeList.querySelectorAll(".tree-sub-btn").forEach(b => {
+              b.classList.toggle("active", b.dataset.category === cat && state.selectedSubfolders.has(b.dataset.folder));
+            });
+            renderBreadcrumbs();
+            renderTags();
+            renderAssets();
+            return;
+          }
+
           state.selectedSubfolders = new Set([folder]);
           state.lastClickedSubfolder = folder;
           state.activeCategory = cat;
@@ -1399,9 +1622,89 @@
         if (assetBtn) {
           const asset = state.assets.find(a => a.id === assetBtn.dataset.id);
           if (asset) {
+            state.lastSelectionContext = "sidebar-assets";
+            els.treeList.querySelectorAll(".tree-sub-btn").forEach(b => b.classList.remove("active"));
+
+            if (e.shiftKey && state.lastClickedTreeAssetId) {
+              const allAssetBtns = Array.from(els.treeList.querySelectorAll(".tree-asset-btn"));
+              const idx1 = allAssetBtns.findIndex(b => b.dataset.id === state.lastClickedTreeAssetId);
+              const idx2 = allAssetBtns.findIndex(b => b.dataset.id === asset.id);
+              if (idx1 !== -1 && idx2 !== -1) {
+                const from = Math.min(idx1, idx2);
+                const to = Math.max(idx1, idx2);
+                for (let i = from; i <= to; i++) {
+                  state.selectedTreeAssetIds.add(allAssetBtns[i].dataset.id);
+                }
+              } else {
+                state.selectedTreeAssetIds.add(asset.id);
+              }
+              els.treeList.querySelectorAll(".tree-asset-btn").forEach(b => {
+                b.classList.toggle("selected", state.selectedTreeAssetIds.has(b.dataset.id));
+              });
+              state.selectedAsset = asset;
+              return;
+            }
+
+            if (e.ctrlKey || e.metaKey) {
+              if (state.selectedTreeAssetIds.has(asset.id)) {
+                state.selectedTreeAssetIds.delete(asset.id);
+                if (state.focusedTreeAssetId === asset.id) state.focusedTreeAssetId = null;
+                if (state.selectedAsset && state.selectedAsset.id === asset.id) state.selectedAsset = null;
+              } else {
+                state.selectedTreeAssetIds.add(asset.id);
+                state.lastClickedTreeAssetId = asset.id;
+                state.selectedAsset = asset;
+              }
+              els.treeList.querySelectorAll(".tree-asset-btn").forEach(b => {
+                b.classList.toggle("selected", state.selectedTreeAssetIds.has(b.dataset.id));
+              });
+              return;
+            }
+
+            state.selectedTreeAssetIds = new Set([asset.id]);
+            state.lastClickedTreeAssetId = asset.id;
+            state.focusedTreeAssetId = asset.id;
+            els.treeList.querySelectorAll(".tree-asset-btn").forEach(b => {
+              b.classList.toggle("selected", b.dataset.id === asset.id);
+            });
+            renderAssets();
             selectAsset(asset);
             handlePlayTrigger(asset);
           }
+        }
+      });
+
+      els.treeList.addEventListener("dragstart", (e) => {
+        const assetBtn = e.target.closest(".tree-asset-btn");
+        if (!assetBtn) return;
+        const assetId = assetBtn.dataset.id;
+        const asset = state.assets.find(a => a.id === assetId);
+        if (!asset) return;
+        const realPath = asset.filePath || asset.nativePath || asset.name;
+        e.dataTransfer.setData("com.adobe.cep.dnd.file.0", realPath);
+        e.dataTransfer.setData("text/plain", realPath);
+        e.dataTransfer.setData("application/x-demon-asset-id", assetId);
+        const normUrl = "file:///" + realPath.replace(/\\/g, "/");
+        e.dataTransfer.setData("DownloadURL", `application/octet-stream:${asset.name}:${normUrl}`);
+        e.dataTransfer.setData("text/uri-list", normUrl);
+        e.dataTransfer.effectAllowed = "copyMove";
+        assetBtn.classList.add("dragging");
+      });
+
+      els.treeList.addEventListener("dragend", async (e) => {
+        const assetBtn = e.target.closest(".tree-asset-btn");
+        if (!assetBtn) return;
+        assetBtn.classList.remove("dragging");
+        const asset = state.assets.find(a => a.id === assetBtn.dataset.id);
+        if (!asset || !PProBridge || !PProBridge.isCEP) return;
+        const isAE = PProBridge.hostApp === "AEFT";
+        if (!isAE && asset.category !== "mogrt") return;
+        const outsidePanel = e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight;
+        if (outsidePanel) {
+          showToast(`⚡ Dropping "${asset.cleanName || asset.name}" to Timeline at Playhead...`);
+          const res = await PProBridge.insertToTimelineEmptyTrack(asset);
+          if (res && res.success) showToast(`🎬 ${res.message || "Added to Timeline!"}`);
+          else showToast(`⚠️ ${res ? res.message : "Timeline insert failed"}`);
         }
       });
 
@@ -1410,6 +1713,14 @@
         if (subBtn) {
           const cat = subBtn.dataset.category;
           const folder = subBtn.dataset.folder;
+          if (e.target.closest(".tree-chevron") && cat && folder && folder !== "all") {
+            e.stopPropagation();
+            const subKey = `${cat}::${folder}`;
+            if (state.expandedSubfolders.has(subKey)) state.expandedSubfolders.delete(subKey);
+            else state.expandedSubfolders.add(subKey);
+            renderSubfolders();
+            return;
+          }
           if (cat && folder && folder !== "all") {
             const subKey = `${cat}::${folder}`;
             if (state.expandedSubfolders.has(subKey)) {
@@ -1802,8 +2113,168 @@
       stopAudioPlayback();
     });
 
-    if (els.btnUndo) els.btnUndo.addEventListener("click", performUndo);
+    if (els.assetsContainer) {
+      els.assetsContainer.addEventListener("click", (e) => {
+        if (e.target === els.assetsContainer || e.target.classList.contains("assets-grid") || e.target.classList.contains("assets-list")) {
+          if (state.selectedAsset || state.selectedAssetIds.size > 0 || state.selectedMogrtRenderIds.size > 0 || state.multiSelectMode) {
+            state.selectedAsset = null;
+            state.selectedAssetIds.clear();
+            state.selectedMogrtRenderIds.clear();
+            state.multiSelectMode = false;
+            state.lastSelectedAnchorId = null;
+            renderAssets();
+            updateMultiSelectUI();
+          }
+        }
+      });
+    }
+
+    // OS File Explorer Drag & Drop (Folders + Files directly into extension)
+    const workspaceEl = document.getElementById("mainWorkspace");
+    if (workspaceEl) {
+      const isInternalDrag = (dt) => {
+        if (!dt || !dt.types) return false;
+        const types = Array.from(dt.types);
+        return types.includes("application/x-demon-asset-id") || types.includes("application/x-demon-subfolder");
+      };
+      workspaceEl.addEventListener("dragover", (e) => {
+        if (isInternalDrag(e.dataTransfer)) return;
+        const types = Array.from((e.dataTransfer && e.dataTransfer.types) || []);
+        if (!types.includes("Files")) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "copy";
+        workspaceEl.classList.add("os-drop-active");
+      });
+      workspaceEl.addEventListener("dragleave", (e) => {
+        if (e.target === workspaceEl || !workspaceEl.contains(e.relatedTarget)) {
+          workspaceEl.classList.remove("os-drop-active");
+        }
+      });
+      workspaceEl.addEventListener("drop", (e) => {
+        if (isInternalDrag(e.dataTransfer)) return;
+        const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+        workspaceEl.classList.remove("os-drop-active");
+        if (files.length === 0) return;
+        e.preventDefault();
+        e.stopPropagation();
+
+        const targetCat = (state.activeCategory && state.activeCategory !== "favorite")
+          ? state.activeCategory
+          : "myfolder";
+        if (state.activeCategory !== targetCat) {
+          state.activeCategory = targetCat;
+          state.activeFolder = "all";
+        }
+
+        if (typeof require === "function") {
+          try {
+            const fs = require("fs");
+            const path = require("path");
+            const droppedFiles = [];
+            let folderCount = 0;
+            files.forEach(f => {
+              const fp = f && f.path;
+              if (!fp || !fs.existsSync(fp)) return;
+              if (fs.statSync(fp).isDirectory()) {
+                folderCount++;
+                processNodeFolderImport(fp, targetCat, fs, path);
+              } else {
+                droppedFiles.push(fp);
+              }
+            });
+            if (droppedFiles.length > 0) {
+              const targetFolder = (state.activeFolder && state.activeFolder !== "all") ? state.activeFolder : "General";
+              processImportedPaths(droppedFiles, targetCat, targetFolder);
+            }
+            if (folderCount === 0 && droppedFiles.length === 0) {
+              showToast("⚠️ Dropped items ka disk path nahi mila.");
+            }
+            return;
+          } catch (err) {
+            console.warn("OS drop import error:", err);
+          }
+        }
+        processImportedFiles(files, targetCat, (state.activeFolder && state.activeFolder !== "all") ? state.activeFolder : "General");
+      });
+    }
     if (els.btnRedo) els.btnRedo.addEventListener("click", performRedo);
+
+    // Right-Click Context Menu (Reveal in File Explorer for Assets & Subfolders)
+    const contextMenu = document.getElementById("contextMenu");
+    const ctxRevealBtn = document.getElementById("ctxRevealExplorer");
+    let ctxTarget = null;
+    const hideContextMenu = () => {
+      if (contextMenu) contextMenu.style.display = "none";
+      ctxTarget = null;
+    };
+    const showContextMenu = (x, y, targetInfo) => {
+      if (!contextMenu) return;
+      ctxTarget = targetInfo;
+      contextMenu.style.display = "block";
+      const rect = contextMenu.getBoundingClientRect();
+      const left = Math.min(x, window.innerWidth - rect.width - 8);
+      const top = Math.min(y, window.innerHeight - rect.height - 8);
+      contextMenu.style.left = `${Math.max(4, left)}px`;
+      contextMenu.style.top = `${Math.max(4, top)}px`;
+    };
+    document.addEventListener("click", hideContextMenu);
+    window.addEventListener("blur", hideContextMenu);
+    if (ctxRevealBtn) {
+      ctxRevealBtn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!ctxTarget || !PProBridge || !PProBridge.revealInExplorer) return;
+        const res = PProBridge.revealInExplorer(ctxTarget.path, ctxTarget.isFile);
+        if (!res || !res.success) {
+          showToast(`⚠️ ${res ? res.message : "File path nahi mila."}`);
+        }
+        hideContextMenu();
+      });
+    }
+    if (els.assetsContainer) {
+      els.assetsContainer.addEventListener("contextmenu", (e) => {
+        const card = e.target.closest(".grid-card, .asset-row");
+        if (!card) return;
+        e.preventDefault();
+        const asset = state.assets.find(a => a.id === card.dataset.id);
+        const filePath = asset && (asset.nativePath || asset.filePath);
+        if (!filePath) {
+          showToast("⚠️ Is asset ka local disk path available nahi hai.");
+          return;
+        }
+        selectAsset(asset);
+        showContextMenu(e.clientX, e.clientY, { path: filePath, isFile: true });
+      });
+    }
+    if (els.treeList) {
+      els.treeList.addEventListener("contextmenu", (e) => {
+        const subBtn = e.target.closest(".tree-sub-btn");
+        if (!subBtn) return;
+        e.preventDefault();
+        const cat = subBtn.dataset.category;
+        const folder = subBtn.dataset.folder;
+        if (!cat || !folder || folder === "all") return;
+        const matchAsset = state.assets.find(a =>
+          a.category === cat &&
+          (a.nativePath || a.filePath) &&
+          (a.subfolder === folder || (a.subfolder || "").startsWith(folder + " / "))
+        );
+        let folderPath = "";
+        if (matchAsset && typeof require === "function") {
+          const path = require("path");
+          let dir = path.dirname(matchAsset.nativePath || matchAsset.filePath);
+          const extraDepth = matchAsset.subfolder === folder
+            ? 0
+            : matchAsset.subfolder.slice(folder.length + 3).split(" / ").length;
+          for (let i = 0; i < extraDepth; i++) dir = path.dirname(dir);
+          folderPath = dir;
+        }
+        if (!folderPath) {
+          showToast("⚠️ Is subfolder ka local disk path nahi mila (pehle assets import karein).");
+          return;
+        }
+        showContextMenu(e.clientX, e.clientY, { path: folderPath, isFile: false });
+      });
+    }
 
     // Global Keyboard Shortcuts (capture phase so Esc/Delete/Ctrl+A/F5/Undo/Redo work even when checkboxes or sliders have focus)
     window.addEventListener("keydown", (e) => {
@@ -1850,6 +2321,12 @@
       }
 
       if (isEscape) {
+        const helpModalEl = document.getElementById("helpModal");
+        if (helpModalEl && helpModalEl.classList.contains("show")) {
+          e.preventDefault();
+          helpModalEl.classList.remove("show");
+          return;
+        }
         if (target === els.searchInput && els.searchInput) {
           e.preventDefault();
           e.stopPropagation();
@@ -1863,14 +2340,18 @@
           els.searchInput.blur();
           return;
         }
-        if (state.multiSelectMode || state.selectedAssetIds.size > 0 || state.selectedMogrtRenderIds.size > 0 || state.selectedAsset) {
+        if (state.multiSelectMode || state.selectedAssetIds.size > 0 || state.selectedMogrtRenderIds.size > 0 || state.selectedAsset || state.selectedTreeAssetIds.size > 0 || (state.selectedSubfolders && state.selectedSubfolders.size > 0) || state.focusedTreeAssetId) {
           e.preventDefault();
           e.stopPropagation();
           state.selectedAssetIds.clear();
           state.selectedMogrtRenderIds.clear();
+          state.selectedTreeAssetIds.clear();
+          state.selectedSubfolders = new Set();
+          state.focusedTreeAssetId = null;
           state.multiSelectMode = false;
           state.selectedAsset = null;
           state.lastSelectedAnchorId = null;
+          renderSubfolders();
           renderAssets();
           updateMultiSelectUI();
         }
@@ -1907,7 +2388,100 @@
         return;
       }
 
+      if (e.key === "F2" || e.keyCode === 113) {
+        e.preventDefault();
+        if (state.lastSelectionContext === "sidebar-folders" && state.activeCategory && state.activeFolder && state.activeFolder !== "all") {
+          const cat = state.activeCategory;
+          const oldName = state.activeFolder;
+          const baseTitle = oldName.includes(" / ") ? oldName.split(" / ").pop() : oldName;
+          const newLeafRaw = prompt(`Rename subfolder "${baseTitle}" to:`, baseTitle);
+          if (!newLeafRaw) return;
+          const newLeaf = newLeafRaw.trim();
+          if (!newLeaf || newLeaf === baseTitle) return;
+          const parentPrefix = oldName.includes(" / ") ? oldName.slice(0, oldName.lastIndexOf(" / ") + 3) : "";
+          const newName = parentPrefix + newLeaf;
+
+          pushUndoSnapshot(`Rename "${baseTitle}"`);
+          if (state.customFolders && Array.isArray(state.customFolders[cat])) {
+            state.customFolders[cat] = state.customFolders[cat].map(f => {
+              if (f === oldName) return newName;
+              if (f.startsWith(oldName + " / ")) return newName + f.slice(oldName.length);
+              return f;
+            });
+            saveCustomFolders();
+          }
+          try {
+            const renMap = JSON.parse(localStorage.getItem("demon_renamed_subfolders") || "{}");
+            renMap[`${cat}::${oldName}`] = newName;
+            localStorage.setItem("demon_renamed_subfolders", JSON.stringify(renMap));
+          } catch (err) {}
+          state.assets.forEach(a => {
+            if (a.category === cat) {
+              if (a.subfolder === oldName) {
+                a.subfolder = newName;
+                state.assetFolderOverrides[a.id] = newName;
+              } else if ((a.subfolder || "").startsWith(oldName + " / ")) {
+                a.subfolder = newName + a.subfolder.slice(oldName.length);
+                state.assetFolderOverrides[a.id] = a.subfolder;
+              }
+            }
+          });
+          saveFolderOverrides();
+          if (state.expandedSubfolders.has(`${cat}::${oldName}`)) {
+            state.expandedSubfolders.delete(`${cat}::${oldName}`);
+            state.expandedSubfolders.add(`${cat}::${newName}`);
+          }
+          state.activeFolder = newName;
+          state.selectedSubfolders = new Set([newName]);
+          saveCustomImportedAssets();
+          renderSubfolders();
+          renderBreadcrumbs();
+          renderAssets();
+          showToast(`✅ Subfolder renamed to "${newLeaf}"`);
+          return;
+        }
+
+        const renameTarget = state.selectedAsset
+          || (state.selectedTreeAssetIds.size === 1 ? state.assets.find(a => a.id === Array.from(state.selectedTreeAssetIds)[0]) : null);
+        if (renameTarget) {
+          const currLabel = renameTarget.cleanName || renameTarget.name;
+          const newNameRaw = prompt(`Rename asset "${currLabel}" to:`, currLabel);
+          if (!newNameRaw) return;
+          const newName = newNameRaw.trim();
+          if (!newName || newName === currLabel) return;
+          pushUndoSnapshot(`Rename "${currLabel}"`);
+          const dotIdx = renameTarget.name ? renameTarget.name.lastIndexOf(".") : -1;
+          const ext = dotIdx > 0 ? renameTarget.name.slice(dotIdx) : "";
+          renameTarget.cleanName = newName;
+          renameTarget.name = ext && !newName.toLowerCase().endsWith(ext.toLowerCase()) ? newName + ext : newName;
+          saveCustomImportedAssets();
+          renderSubfolders();
+          renderAssets();
+          selectAsset(renameTarget);
+          showToast(`✅ Renamed to "${newName}"`);
+        }
+        return;
+      }
+
       if (e.key === "Delete") {
+        if (state.lastSelectionContext === "sidebar-folders" && state.selectedSubfolders && state.selectedSubfolders.size > 0 && state.activeCategory) {
+          const pairs = Array.from(state.selectedSubfolders)
+            .filter(f => f && f !== "all")
+            .map(folder => ({ category: state.activeCategory, folder }));
+          if (pairs.length > 0) {
+            e.preventDefault();
+            openDeleteFoldersModal(pairs);
+          }
+          return;
+        }
+        if (state.lastSelectionContext === "sidebar-assets" && state.selectedTreeAssetIds.size > 0) {
+          const targets = state.assets.filter(a => state.selectedTreeAssetIds.has(a.id));
+          if (targets.length > 0) {
+            e.preventDefault();
+            openDeleteModal(targets);
+          }
+          return;
+        }
         const combinedIds = Array.from(new Set([...state.selectedAssetIds, ...state.selectedMogrtRenderIds]));
         let targets = combinedIds.length > 0
           ? state.assets.filter(a => combinedIds.includes(a.id))
@@ -2151,7 +2725,9 @@
       els.btnBatchRenderMogrt.addEventListener("click", async () => {
         if (state.isBatchRendering) {
           state.isBatchRendering = false;
+          if (PProBridge && PProBridge.cancelActiveRender) PProBridge.cancelActiveRender();
           setSelectionToolbarButton(els.btnBatchRenderMogrt, "stop", "Stopping...");
+          showToast("⏹ Batch render cancelled!");
           return;
         }
 
@@ -2189,13 +2765,18 @@
         targets.push(...pendingTargets);
 
         state.isBatchRendering = true;
+        if (PProBridge) PProBridge._renderCancelled = false;
         let renderedCount = 0;
         let cachedCount = 0;
         let failCount = 0;
         let lastFailMsg = "";
+        let wasCancelled = false;
 
         for (let i = 0; i < targets.length; i++) {
-          if (!state.isBatchRendering) break;
+          if (!state.isBatchRendering || (PProBridge && PProBridge._renderCancelled)) {
+            wasCancelled = true;
+            break;
+          }
           const asset = targets[i];
           setSelectionToolbarButton(els.btnBatchRenderMogrt, "stop", `Stop (${i + 1}/${targets.length})`);
 
@@ -2210,6 +2791,10 @@
 
           showToast(`🎬 Rendering ${i + 1}/${targets.length}: ${asset.cleanName || asset.name}...`);
           const res = await PProBridge.renderMogrtPreview(asset, false);
+          if (!state.isBatchRendering || (PProBridge && PProBridge._renderCancelled) || (res && res.cancelled)) {
+            wasCancelled = true;
+            break;
+          }
           if (res && res.success && res.previewUrl) {
             asset.previewVideoUrl = res.previewUrl;
             await renderAssetMidThumbnail(asset);
@@ -2236,7 +2821,11 @@
         if (state.selectedAsset && state.selectedAsset.category === "mogrt") {
           selectAsset(state.selectedAsset);
         }
-        showToast(`✅ Batch Complete! Rendered: ${renderedCount}, Cached: ${cachedCount}${failCount ? `, Failed: ${failCount} (${lastFailMsg})` : ""}`);
+        if (wasCancelled) {
+          showToast(`⏹ Batch render cancelled! Rendered: ${renderedCount}, Cached: ${cachedCount}`);
+        } else {
+          showToast(`✅ Batch Complete! Rendered: ${renderedCount}, Cached: ${cachedCount}${failCount ? `, Failed: ${failCount} (${lastFailMsg})` : ""}`);
+        }
       });
     }
 
@@ -2385,7 +2974,8 @@
       }
     }
 
-    walk(rootPath, "");
+    newlyCreatedFolders.add(rootBase);
+    walk(rootPath, rootBase);
 
     if (!state.customFolders[category]) state.customFolders[category] = [];
     newlyCreatedFolders.forEach(f => {
@@ -2395,19 +2985,24 @@
     });
     saveCustomFolders();
 
-    if (newAssets.length > 0) {
+    const { unique: uniqueAssets, skippedDupes } = filterUniqueNewAssets(newAssets);
+    if (uniqueAssets.length > 0) {
       if (PProBridge && PProBridge.getMasterLibraryDir && PProBridge.getMasterLibraryDir()) {
-        newAssets.forEach(a => PProBridge.moveAssetFileToMaster(a));
+        uniqueAssets.forEach(a => PProBridge.moveAssetFileToMaster(a));
       }
-      state.assets = [...state.assets, ...newAssets];
+      state.assets = [...state.assets, ...uniqueAssets];
       saveCustomImportedAssets();
       updateCounts();
-      showToast(`📁 Imported folder "${rootBase}" (${newlyCreatedFolders.size} subfolders, ${newAssets.length} assets)!`);
+      const dupNote = skippedDupes > 0 ? ` (${skippedDupes} duplicate skip)` : "";
+      showToast(`📁 Imported folder "${rootBase}" (${newlyCreatedFolders.size} subfolders, ${uniqueAssets.length} assets)${dupNote}!`);
       renderSubfolders();
       renderBreadcrumbs();
       renderTags();
       renderAssets();
-      selectAsset(newAssets[0]);
+      selectAsset(uniqueAssets[0]);
+    } else if (skippedDupes > 0) {
+      renderSubfolders();
+      showToast(`ℹ️ "${rootBase}" ke sabhi ${skippedDupes} asset(s) pehle se maujood hain (duplicate skip)!`);
     } else {
       showToast(`No supported media files found in "${rootBase}".`);
     }
@@ -2509,19 +3104,6 @@
 
       state.fileObjMap[asset.id] = file;
 
-      if (category === "music" || category === "sfx") {
-        try {
-          const tempAudio = new Audio(blobUrl);
-          tempAudio.addEventListener("loadedmetadata", () => {
-            if (tempAudio.duration && !isNaN(tempAudio.duration)) {
-              asset.duration = formatTime(tempAudio.duration);
-              renderAssets();
-              saveCustomImportedAssets();
-            }
-          });
-        } catch (e) {}
-      }
-
       newAssets.push(asset);
     });
 
@@ -2533,19 +3115,24 @@
     });
     saveCustomFolders();
 
-    if (newAssets.length > 0) {
+    const { unique: uniqueAssets, skippedDupes } = filterUniqueNewAssets(newAssets);
+    if (uniqueAssets.length > 0) {
       if (PProBridge && PProBridge.getMasterLibraryDir && PProBridge.getMasterLibraryDir()) {
-        newAssets.forEach(a => PProBridge.moveAssetFileToMaster(a));
+        uniqueAssets.forEach(a => PProBridge.moveAssetFileToMaster(a));
       }
-      state.assets = [...state.assets, ...newAssets];
+      state.assets = [...state.assets, ...uniqueAssets];
       saveCustomImportedAssets();
       updateCounts();
-      showToast(`📁 Imported folder "${rootFolderName}" (${newlyCreatedFolders.size} subfolders, ${newAssets.length} assets)!`);
+      const dupNote = skippedDupes > 0 ? ` (${skippedDupes} duplicate skip)` : "";
+      showToast(`📁 Imported folder "${rootFolderName}" (${newlyCreatedFolders.size} subfolders, ${uniqueAssets.length} assets)${dupNote}!`);
       renderSubfolders();
       renderBreadcrumbs();
       renderTags();
       renderAssets();
-      selectAsset(newAssets[0]);
+      selectAsset(uniqueAssets[0]);
+    } else if (skippedDupes > 0) {
+      renderSubfolders();
+      showToast(`ℹ️ "${rootFolderName || "folder"}" ke sabhi ${skippedDupes} asset(s) pehle se maujood hain (duplicate skip)!`);
     } else {
       showToast(`No supported files found in "${rootFolderName || "folder"}".`);
     }
@@ -2574,25 +3161,29 @@
       };
     });
 
-    if (newAssets.length > 0 && targetFolder) {
+    const { unique: uniqueAssets, skippedDupes } = filterUniqueNewAssets(newAssets);
+    if (uniqueAssets.length > 0 && targetFolder) {
       if (!state.customFolders[category]) state.customFolders[category] = [];
       if (!state.customFolders[category].includes(targetFolder)) state.customFolders[category].push(targetFolder);
       saveCustomFolders();
     }
 
-    if (PProBridge && PProBridge.getMasterLibraryDir && PProBridge.getMasterLibraryDir()) {
-      newAssets.forEach(a => PProBridge.moveAssetFileToMaster(a));
-    }
-    state.assets = [...state.assets, ...newAssets];
-    saveCustomImportedAssets();
-    updateCounts();
-    showToast(`📥 Added ${newAssets.length} file(s) into "${targetFolder}"!`);
-    renderSubfolders();
-    renderBreadcrumbs();
-    renderTags();
-    renderAssets();
-    if (newAssets.length > 0) {
-      selectAsset(newAssets[0]);
+    if (uniqueAssets.length > 0) {
+      if (PProBridge && PProBridge.getMasterLibraryDir && PProBridge.getMasterLibraryDir()) {
+        uniqueAssets.forEach(a => PProBridge.moveAssetFileToMaster(a));
+      }
+      state.assets = [...state.assets, ...uniqueAssets];
+      saveCustomImportedAssets();
+      updateCounts();
+      const dupNote = skippedDupes > 0 ? ` (${skippedDupes} duplicate skip)` : "";
+      showToast(`📥 Added ${uniqueAssets.length} file(s) into "${targetFolder}"${dupNote}!`);
+      renderSubfolders();
+      renderBreadcrumbs();
+      renderTags();
+      renderAssets();
+      selectAsset(uniqueAssets[0]);
+    } else if (skippedDupes > 0) {
+      showToast(`ℹ️ Ye sabhi ${skippedDupes} file(s) pehle se library me maujood hain (duplicate skip)!`);
     }
   }
 
@@ -2623,41 +3214,32 @@
 
       state.fileObjMap[asset.id] = file;
 
-      if (category === "music" || category === "sfx") {
-        try {
-          const tempAudio = new Audio(blobUrl);
-          tempAudio.addEventListener("loadedmetadata", () => {
-            if (tempAudio.duration && !isNaN(tempAudio.duration)) {
-              asset.duration = formatTime(tempAudio.duration);
-              renderAssets();
-              saveCustomImportedAssets();
-            }
-          });
-        } catch (e) {}
-      }
-
       newAssets.push(asset);
     });
 
-    if (newAssets.length > 0 && targetFolder) {
+    const { unique: uniqueAssets, skippedDupes } = filterUniqueNewAssets(newAssets);
+    if (uniqueAssets.length > 0 && targetFolder) {
       if (!state.customFolders[category]) state.customFolders[category] = [];
       if (!state.customFolders[category].includes(targetFolder)) state.customFolders[category].push(targetFolder);
       saveCustomFolders();
     }
 
-    if (PProBridge && PProBridge.getMasterLibraryDir && PProBridge.getMasterLibraryDir()) {
-      newAssets.forEach(a => PProBridge.moveAssetFileToMaster(a));
-    }
-    state.assets = [...state.assets, ...newAssets];
-    saveCustomImportedAssets();
-    updateCounts();
-    showToast(`📥 Added ${newAssets.length} file(s) into "${targetFolder}"!`);
-    renderSubfolders();
-    renderBreadcrumbs();
-    renderTags();
-    renderAssets();
-    if (newAssets.length > 0) {
-      selectAsset(newAssets[0]);
+    if (uniqueAssets.length > 0) {
+      if (PProBridge && PProBridge.getMasterLibraryDir && PProBridge.getMasterLibraryDir()) {
+        uniqueAssets.forEach(a => PProBridge.moveAssetFileToMaster(a));
+      }
+      state.assets = [...state.assets, ...uniqueAssets];
+      saveCustomImportedAssets();
+      updateCounts();
+      const dupNote = skippedDupes > 0 ? ` (${skippedDupes} duplicate skip)` : "";
+      showToast(`📥 Added ${uniqueAssets.length} file(s) into "${targetFolder}"${dupNote}!`);
+      renderSubfolders();
+      renderBreadcrumbs();
+      renderTags();
+      renderAssets();
+      selectAsset(uniqueAssets[0]);
+    } else if (skippedDupes > 0) {
+      showToast(`ℹ️ Ye sabhi ${skippedDupes} file(s) pehle se library me maujood hain (duplicate skip)!`);
     }
   }
 
@@ -2700,13 +3282,19 @@
   }
 
   function captureLibrarySnapshot(label = "Action") {
+    let renamedSubfolders = {};
+    try { renamedSubfolders = JSON.parse(localStorage.getItem("demon_renamed_subfolders") || "{}"); } catch (e) {}
     return {
       label,
       assets: state.assets.map(a => ({ ...a, tags: Array.isArray(a.tags) ? [...a.tags] : [] })),
       deletedAssetIds: Array.from(state.deletedAssetIds),
       favorites: Array.from(state.favorites),
       assetFolderOverrides: { ...state.assetFolderOverrides },
-      customFolders: JSON.parse(JSON.stringify(state.customFolders))
+      customFolders: JSON.parse(JSON.stringify(state.customFolders)),
+      renamedSubfolders,
+      expandedSubfolders: Array.from(state.expandedSubfolders),
+      activeFolder: state.activeFolder,
+      selectedSubfolders: Array.from(state.selectedSubfolders || [])
     };
   }
 
@@ -2744,8 +3332,13 @@
     state.favorites = new Set(snap.favorites || []);
     state.assetFolderOverrides = { ...(snap.assetFolderOverrides || {}) };
     state.customFolders = JSON.parse(JSON.stringify(snap.customFolders || { sfx: [], transition: [], mogrt: [], music: [], overlay: [] }));
+    state.expandedSubfolders = new Set(snap.expandedSubfolders || []);
+    if (snap.activeFolder !== undefined) state.activeFolder = snap.activeFolder;
+    state.selectedSubfolders = new Set(snap.selectedSubfolders || []);
     state.selectedAssetIds.clear();
     state.selectedMogrtRenderIds.clear();
+    state.selectedTreeAssetIds.clear();
+    state.focusedTreeAssetId = null;
     state.multiSelectMode = false;
 
     if (PProBridge && PProBridge.moveAssetFileToMaster) {
@@ -2758,6 +3351,7 @@
 
     try {
       localStorage.setItem("demon_deleted_asset_ids", JSON.stringify(Array.from(state.deletedAssetIds)));
+      localStorage.setItem("demon_renamed_subfolders", JSON.stringify(snap.renamedSubfolders || {}));
     } catch (e) {}
     saveCustomFolders();
     saveFolderOverrides();
@@ -2820,10 +3414,11 @@
     }
   }
 
-  // Open / Close / Confirm Delete Asset Modal (supports single or multiple assets)
+  // Open / Close / Confirm Delete Asset or Subfolder Modal
   function openDeleteModal(assetOrList) {
     const list = Array.isArray(assetOrList) ? assetOrList : [assetOrList];
     if (list.length === 0) return;
+    state.deletingFolders = [];
     state.deletingAssets = list;
     state.deletingAsset = list[0];
     if (els.deleteAssetLabel) {
@@ -2834,13 +3429,92 @@
     if (els.deleteAssetModal) els.deleteAssetModal.classList.add("show");
   }
 
+  function openDeleteFoldersModal(folderPairs) {
+    if (!folderPairs || folderPairs.length === 0) return;
+    state.deletingAssets = [];
+    state.deletingAsset = null;
+    state.deletingFolders = folderPairs;
+    if (els.deleteAssetLabel) {
+      els.deleteAssetLabel.textContent = folderPairs.length === 1
+        ? `📁 ${folderPairs[0].folder} (and all assets inside)`
+        : `📁 ${folderPairs.length} selected folders (and all assets inside)`;
+    }
+    if (els.deleteAssetModal) els.deleteAssetModal.classList.add("show");
+  }
+
   function closeDeleteModal() {
     if (els.deleteAssetModal) els.deleteAssetModal.classList.remove("show");
     state.deletingAsset = null;
     state.deletingAssets = [];
+    state.deletingFolders = [];
   }
 
   function confirmDeleteAsset() {
+    if (state.deletingFolders && state.deletingFolders.length > 0) {
+      const selectedFolders = [...state.deletingFolders];
+      const foldersToDelete = new Set();
+      selectedFolders.forEach(({ category, folder }) => {
+        (state.customFolders[category] || []).forEach(existing => {
+          if (existing === folder || existing.startsWith(folder + " / ")) foldersToDelete.add(`${category}::${existing}`);
+        });
+        state.assets.forEach(asset => {
+          if (asset.category === category && (asset.subfolder === folder || (asset.subfolder || "").startsWith(folder + " / "))) {
+            foldersToDelete.add(`${category}::${asset.subfolder}`);
+          }
+        });
+        foldersToDelete.add(`${category}::${folder}`);
+      });
+
+      pushUndoSnapshot(`Delete ${selectedFolders.length} folder(s)`);
+      Object.keys(state.customFolders).forEach(category => {
+        state.customFolders[category] = (state.customFolders[category] || []).filter(folder => !foldersToDelete.has(`${category}::${folder}`));
+      });
+
+      let deletedCount = 0;
+      const remainingAssets = [];
+      state.assets.forEach(a => {
+        if (a.category && foldersToDelete.has(`${a.category}::${a.subfolder}`)) {
+          if (state.currentPlayingAsset && state.currentPlayingAsset.id === a.id) stopAudioPlayback();
+          state.deletedAssetIds.add(a.id);
+          state.favorites.delete(a.id);
+          state.selectedAssetIds.delete(a.id);
+          state.selectedMogrtRenderIds.delete(a.id);
+          state.selectedTreeAssetIds.delete(a.id);
+          delete state.assetFolderOverrides[a.id];
+          if (state.selectedAsset && state.selectedAsset.id === a.id) state.selectedAsset = null;
+          if (state.focusedTreeAssetId === a.id) state.focusedTreeAssetId = null;
+          deletedCount++;
+        } else {
+          remainingAssets.push(a);
+        }
+      });
+      state.assets = remainingAssets;
+      try {
+        localStorage.setItem("demon_deleted_asset_ids", JSON.stringify(Array.from(state.deletedAssetIds)));
+        const renMap = JSON.parse(localStorage.getItem("demon_renamed_subfolders") || "{}");
+        Object.keys(renMap).forEach(k => { if (foldersToDelete.has(k)) delete renMap[k]; });
+        localStorage.setItem("demon_renamed_subfolders", JSON.stringify(renMap));
+      } catch (e) {}
+      saveFavorites();
+      saveCustomFolders();
+      saveFolderOverrides();
+      saveCustomImportedAssets();
+      state.expandedSubfolders = new Set(Array.from(state.expandedSubfolders).filter(key => !foldersToDelete.has(key)));
+      state.selectedSubfolders = new Set();
+      if (selectedFolders.some(({ category, folder }) => state.activeCategory === category && (state.activeFolder === folder || (state.activeFolder || "").startsWith(folder + " / ")))) {
+        state.activeFolder = "all";
+      }
+      closeDeleteModal();
+      updateCounts();
+      renderSubfolders();
+      renderBreadcrumbs();
+      renderTags();
+      renderAssets();
+      updateUndoRedoUI();
+      showToast(`🗑️ ${selectedFolders.length} folder(s) aur ${deletedCount} asset(s) delete ho gaye!`);
+      return;
+    }
+
     const list = (state.deletingAssets && state.deletingAssets.length > 0)
       ? state.deletingAssets
       : (state.deletingAsset ? [state.deletingAsset] : []);
@@ -2849,16 +3523,22 @@
     pushUndoSnapshot(`Delete ${list.length} item(s)`);
 
     const delIds = new Set(list.map(a => a.id));
+    const delKeys = new Set(list.map(getAssetDedupeKey).filter(Boolean));
+    state.assets.forEach(a => {
+      if (delIds.has(a.id) || delKeys.has(getAssetDedupeKey(a))) {
+        delIds.add(a.id);
+      }
+    });
 
     if (state.currentPlayingAsset && delIds.has(state.currentPlayingAsset.id)) {
       stopAudioPlayback();
     }
 
-    list.forEach(asset => {
-      state.deletedAssetIds.add(asset.id);
-      state.favorites.delete(asset.id);
-      state.selectedAssetIds.delete(asset.id);
-      state.selectedMogrtRenderIds.delete(asset.id);
+    delIds.forEach(id => {
+      state.deletedAssetIds.add(id);
+      state.favorites.delete(id);
+      state.selectedAssetIds.delete(id);
+      state.selectedMogrtRenderIds.delete(id);
     });
 
     try {
@@ -3021,6 +3701,11 @@
       return true;
     });
 
+    if (state.focusedTreeAssetId && !state.searchQuery) {
+      const focused = state.assets.find(a => a.id === state.focusedTreeAssetId);
+      if (focused) filtered = [focused];
+    }
+
     state.currentFilteredAssetIds = filtered.map(asset => asset.id);
     els.filteredCount.textContent = `Showing ${filtered.length} items`;
 
@@ -3151,6 +3836,27 @@
     return peaks;
   }
 
+  state._waveformQueue = state._waveformQueue || [];
+  state._waveformActiveCount = state._waveformActiveCount || 0;
+
+  function _enqueueWaveformJob(fn) {
+    return new Promise((resolve) => {
+      state._waveformQueue.push({ fn, resolve });
+      _drainWaveformQueue();
+    });
+  }
+
+  function _drainWaveformQueue() {
+    while (state._waveformActiveCount < 2 && state._waveformQueue.length > 0) {
+      const { fn, resolve } = state._waveformQueue.shift();
+      state._waveformActiveCount++;
+      Promise.resolve().then(fn).then(resolve, () => resolve(null)).finally(() => {
+        state._waveformActiveCount--;
+        _drainWaveformQueue();
+      });
+    }
+  }
+
   async function extractAudioPeaks(asset, numBars = 48) {
     if (state.audioWaveformCache[asset.id]) return state.audioWaveformCache[asset.id];
     if (asset.isPreset || !asset.url) {
@@ -3159,48 +3865,59 @@
       return p;
     }
 
-    try {
-      let arrayBuf = null;
-      if (typeof require === "function" && (asset.nativePath || asset.filePath)) {
-        const fs = require("fs");
-        const fp = asset.nativePath || asset.filePath;
-        if (fs.existsSync(fp)) {
-          const b = fs.readFileSync(fp);
-          arrayBuf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
-        }
-      }
-      if (!arrayBuf && asset.url && (asset.url.startsWith("blob:") || asset.url.startsWith("http"))) {
-        const resp = await fetch(asset.url);
-        arrayBuf = await resp.arrayBuffer();
-      }
-      if (arrayBuf) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          const audioBuf = await ctx.decodeAudioData(arrayBuf);
-          const chData = audioBuf.getChannelData(0);
-          const blockSize = Math.max(1, Math.floor(chData.length / numBars));
-          const peaks = [];
-          for (let i = 0; i < numBars; i++) {
-            const start = i * blockSize;
-            let max = 0;
-            const step = Math.max(1, Math.floor(blockSize / 40));
-            for (let j = 0; j < blockSize && start + j < chData.length; j += step) {
-              const abs = Math.abs(chData[start + j]);
-              if (abs > max) max = abs;
+    return _enqueueWaveformJob(async () => {
+      if (state.audioWaveformCache[asset.id]) return state.audioWaveformCache[asset.id];
+      try {
+        let arrayBuf = null;
+        const MAX_DECODE_BYTES = 15 * 1024 * 1024; // Skip RAM decode for >15MB files to prevent crashes
+        if (typeof require === "function" && (asset.nativePath || asset.filePath)) {
+          const fs = require("fs");
+          const fp = asset.nativePath || asset.filePath;
+          if (fs.existsSync(fp)) {
+            const st = fs.statSync(fp);
+            if (st.size <= MAX_DECODE_BYTES) {
+              const b = fs.promises ? await fs.promises.readFile(fp) : fs.readFileSync(fp);
+              arrayBuf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
             }
-            peaks.push(Math.max(0.05, Math.min(1, max)));
           }
-          try { ctx.close(); } catch (e) {}
-          state.audioWaveformCache[asset.id] = peaks;
-          return peaks;
         }
-      }
-    } catch (e) {}
+        if (!arrayBuf && asset.url && (asset.url.startsWith("blob:") || asset.url.startsWith("http"))) {
+          const resp = await fetch(asset.url);
+          const len = Number(resp.headers.get("content-length") || 0);
+          if (!len || len <= MAX_DECODE_BYTES) {
+            arrayBuf = await resp.arrayBuffer();
+          }
+        }
+        if (arrayBuf && arrayBuf.byteLength <= MAX_DECODE_BYTES) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            if (!state._sharedWaveformCtx || state._sharedWaveformCtx.state === "closed") {
+              state._sharedWaveformCtx = new AudioCtx();
+            }
+            const audioBuf = await state._sharedWaveformCtx.decodeAudioData(arrayBuf);
+            const chData = audioBuf.getChannelData(0);
+            const blockSize = Math.max(1, Math.floor(chData.length / numBars));
+            const peaks = [];
+            for (let i = 0; i < numBars; i++) {
+              const start = i * blockSize;
+              let max = 0;
+              const step = Math.max(1, Math.floor(blockSize / 40));
+              for (let j = 0; j < blockSize && start + j < chData.length; j += step) {
+                const abs = Math.abs(chData[start + j]);
+                if (abs > max) max = abs;
+              }
+              peaks.push(Math.max(0.05, Math.min(1, max)));
+            }
+            state.audioWaveformCache[asset.id] = peaks;
+            return peaks;
+          }
+        }
+      } catch (e) {}
 
-    const fallback = getPresetWaveformPeaks(asset, numBars);
-    state.audioWaveformCache[asset.id] = fallback;
-    return fallback;
+      const fallback = getPresetWaveformPeaks(asset, numBars);
+      state.audioWaveformCache[asset.id] = fallback;
+      return fallback;
+    });
   }
 
   function renderWaveformToCanvas(canvas, peaks) {
@@ -3232,87 +3949,144 @@
   }
 
   function drawCardWaveforms() {
-    document.querySelectorAll(".card-waveform-canvas").forEach(async (canvas) => {
+    if (state._waveformObserver) state._waveformObserver.disconnect();
+    const canvases = document.querySelectorAll(".card-waveform-canvas");
+    if (canvases.length === 0) return;
+
+    const renderCanvas = async (canvas) => {
+      if (canvas.dataset.waveformDrawn === "1") return;
+      canvas.dataset.waveformDrawn = "1";
       const asset = state.assets.find(a => a.id === canvas.dataset.id);
       if (!asset) return;
       const peaks = await extractAudioPeaks(asset, 48);
       renderWaveformToCanvas(canvas, peaks);
-    });
+    };
+
+    if (typeof IntersectionObserver !== "undefined" && els.assetsContainer) {
+      state._waveformObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (!entry.isIntersecting) return;
+          state._waveformObserver.unobserve(entry.target);
+          renderCanvas(entry.target);
+        });
+      }, { root: els.assetsContainer, rootMargin: "200px 0px" });
+      canvases.forEach(c => state._waveformObserver.observe(c));
+    } else {
+      canvases.forEach(c => renderCanvas(c));
+    }
+  }
+
+  function buildGridCardHtml(asset) {
+    const isFav = state.favorites.has(asset.id);
+    const isPlaying = state.currentPlayingAsset && state.currentPlayingAsset.id === asset.id;
+    const isSelected = (state.selectedAsset && state.selectedAsset.id === asset.id) || state.selectedAssetIds.has(asset.id);
+    const catClass = asset.category;
+
+    let mogrtGridBadge = "";
+    if (state.multiSelectMode) {
+      const isChecked = state.selectedAssetIds.has(asset.id) || state.selectedMogrtRenderIds.has(asset.id);
+      mogrtGridBadge = `<input type="checkbox" class="mogrt-select-cb multi-select-cb" data-id="${asset.id}" ${isChecked ? "checked" : ""} title="Select Item">`;
+    }
+
+    let thumbMediaHtml = `<span>${getCategoryIcon(asset.category)}</span><div class="card-play-overlay">${isPlaying ? "⏸" : "▶"}</div>`;
+    if (asset.category === "mogrt" && !asset.isPreset) {
+      const hasVid = isMogrtPreviewRendered(asset);
+      const cached = state.mogrtMediaCache[asset.id];
+      const vidUrl = asset.previewVideoUrl || (cached && cached.videoUrl);
+      const imgUrl = asset.previewImgUrl || (cached && cached.imgUrl);
+      if (hasVid && vidUrl) {
+        const posterUrl = asset.videoMidThumbUrl || imgUrl || "";
+        thumbMediaHtml = `<video data-preview-src="${vidUrl}"${posterUrl ? ` poster="${posterUrl}"` : ""} muted loop playsinline preload="none"></video><div class="card-play-overlay">▶</div>`;
+      } else if (imgUrl) {
+        thumbMediaHtml = `<img src="${imgUrl}" alt="" loading="lazy" decoding="async">`;
+      } else {
+        thumbMediaHtml = `<span style="font-size:24px;">🎞️</span>`;
+      }
+    } else if (/\.(png|jpg|jpeg|webp|gif|bmp|svg)$/i.test(asset.name || "") && (asset.url || asset.filePath || asset.nativePath)) {
+      const imgSrc = asset.url || ("file:///" + (asset.nativePath || asset.filePath).replace(/\\/g, "/"));
+      thumbMediaHtml = `<img src="${imgSrc}" alt="${asset.cleanName || asset.name}" loading="lazy" decoding="async">`;
+    } else if (isRenderableAsset(asset) && !isMogrtPreviewRendered(asset)) {
+      // Do NOT load raw unrendered .mov/.avi/.mkv into <video> (prevents 100% RAM spike)
+      thumbMediaHtml = `<span style="font-size:24px;">🎬</span>`;
+    } else if ((asset.previewVideoUrl || (asset.url && (/\.(mp4|webm|mov|avi|mkv|wmv|m4v)$/i.test(asset.url) || asset.url.startsWith("blob:"))))) {
+      const playSrc = asset.previewVideoUrl || asset.url;
+      const posterUrl = asset.videoMidThumbUrl || asset.previewImgUrl || "";
+      thumbMediaHtml = `<video data-preview-src="${playSrc}"${posterUrl ? ` poster="${posterUrl}"` : ""} muted loop playsinline preload="none"></video><div class="card-play-overlay">▶</div>`;
+    } else if (asset.isPreset && (asset.category === "overlay" || asset.category === "transition")) {
+      thumbMediaHtml = `<canvas class="card-preset-canvas" data-id="${asset.id}" width="180" height="100" style="width:100%; height:100%; display:block;"></canvas>`;
+    } else if (asset.category === "sfx" || asset.category === "music") {
+      thumbMediaHtml = `
+        <canvas class="card-waveform-canvas" data-id="${asset.id}" width="160" height="64" style="width:100%; height:100%; display:block;"></canvas>
+        ${asset.category === "music" ? `<div class="audio-scrub-cursor" aria-hidden="true"></div>` : ""}
+        <div class="card-play-overlay">${isPlaying ? "⏸" : "▶"}</div>
+      `;
+    }
+
+    return `
+      <div class="grid-card ${isSelected ? "selected" : ""}" data-id="${asset.id}" draggable="true" title="Drag to Timeline / Bin • Double-click to place on empty timeline layer">
+        <div class="card-preview-thumb play-trigger ${isPlaying ? "playing" : ""}" data-id="${asset.id}">
+          ${mogrtGridBadge ? `<div class="card-status-corner">${mogrtGridBadge}</div>` : ""}
+          <button class="star-btn card-star-btn ${isFav ? "active" : ""}" data-id="${asset.id}" title="${isFav ? "Remove Favorite" : "Add to Favorites"}">${isFav ? "★" : "☆"}</button>
+          ${thumbMediaHtml}
+        </div>
+        <span class="card-name" title="${asset.name}">${asset.name}</span>
+        <div class="card-footer" style="justify-content:space-between; width:100%;">
+          <span class="cat-pill ${catClass}">${asset.category}</span>
+          <div style="display:flex; align-items:center; gap:4px; width:100%;">
+            ${isPlaying && asset.category === "music" ? `<button class="btn-icon card-stop-btn" data-id="${asset.id}" title="Stop Music" style="margin-left:auto; font-size:10px; padding:1px 6px; line-height:1.3; background:rgba(32,184,234,0.18); color:#74d9ff; border-color:rgba(32,184,234,0.45);">⏸ Stop</button>` : ""}
+            ${isRenderableAsset(asset) ? `<button class="card-render-dot card-quick-render ${isMogrtPreviewRendered(asset) ? "rendered" : "needs-render"}" style="margin-left:auto !important;" data-id="${asset.id}" title="${isMogrtPreviewRendered(asset) ? "Preview Rendered & Ready" : "Click to Render Preview"}"></button>` : ""}
+          </div>
+        </div>
+      </div>
+    `;
   }
 
   function renderGridView(items) {
+    if (state._gridScrollObserver) {
+      state._gridScrollObserver.disconnect();
+      state._gridScrollObserver = null;
+    }
+    const BATCH_SIZE = 100;
+    let renderedCount = Math.min(items.length, BATCH_SIZE);
     let html = `<div class="assets-grid">`;
-    items.forEach(asset => {
-      const isFav = state.favorites.has(asset.id);
-      const isPlaying = state.currentPlayingAsset && state.currentPlayingAsset.id === asset.id;
-      const isSelected = (state.selectedAsset && state.selectedAsset.id === asset.id) || state.selectedAssetIds.has(asset.id);
-      const catClass = asset.category;
-
-      let mogrtGridBadge = "";
-      if (state.multiSelectMode) {
-        const isChecked = state.selectedAssetIds.has(asset.id) || state.selectedMogrtRenderIds.has(asset.id);
-        mogrtGridBadge = `<input type="checkbox" class="mogrt-select-cb multi-select-cb" data-id="${asset.id}" ${isChecked ? "checked" : ""} title="Select Item">`;
-      }
-
-      let thumbMediaHtml = `<span>${getCategoryIcon(asset.category)}</span><div class="card-play-overlay">${isPlaying ? "⏸" : "▶"}</div>`;
-      if (asset.category === "mogrt" && !asset.isPreset) {
-        const hasVid = isMogrtPreviewRendered(asset);
-        const cached = state.mogrtMediaCache[asset.id];
-        const vidUrl = asset.previewVideoUrl || (cached && cached.videoUrl);
-        const imgUrl = asset.previewImgUrl || (cached && cached.imgUrl);
-        if (hasVid && vidUrl) {
-          const midUrl = vidUrl;
-          const posterUrl = asset.videoMidThumbUrl || imgUrl || "";
-          thumbMediaHtml = `<video data-preview-src="${midUrl}"${posterUrl ? ` poster="${posterUrl}"` : ""} muted loop playsinline preload="none"></video><div class="card-play-overlay">▶</div>`;
-        } else if (imgUrl) {
-          thumbMediaHtml = `<img src="${imgUrl}" alt="" loading="lazy" decoding="async">`;
-        } else {
-          thumbMediaHtml = `<span style="font-size:24px;">🎞️</span>`;
-        }
-      } else if (/\.(png|jpg|jpeg|webp|gif|bmp|svg)$/i.test(asset.name || "") && (asset.url || asset.filePath || asset.nativePath)) {
-        const imgSrc = asset.url || ("file:///" + (asset.nativePath || asset.filePath).replace(/\\/g, "/"));
-        thumbMediaHtml = `<img src="${imgSrc}" alt="${asset.cleanName || asset.name}" loading="lazy" decoding="async">`;
-      } else if (isRenderableAsset(asset) && !isMogrtPreviewRendered(asset)) {
-        // Do NOT load raw unrendered .mov/.avi/.mkv into <video> (prevents 100% RAM spike)
-        thumbMediaHtml = `<span style="font-size:24px;">🎬</span>`;
-      } else if ((asset.previewVideoUrl || (asset.url && (/\.(mp4|webm|mov|avi|mkv|wmv|m4v)$/i.test(asset.url) || asset.url.startsWith("blob:"))))) {
-        const rawSrc = asset.previewVideoUrl || asset.url;
-        const playSrc = rawSrc;
-        const posterUrl = asset.videoMidThumbUrl || asset.previewImgUrl || "";
-        thumbMediaHtml = `<video data-preview-src="${playSrc}"${posterUrl ? ` poster="${posterUrl}"` : ""} muted loop playsinline preload="none"></video><div class="card-play-overlay">▶</div>`;
-      } else if (asset.isPreset && (asset.category === "overlay" || asset.category === "transition")) {
-        thumbMediaHtml = `<canvas class="card-preset-canvas" data-id="${asset.id}" width="180" height="100" style="width:100%; height:100%; display:block;"></canvas>`;
-      } else if (asset.category === "sfx" || asset.category === "music") {
-        thumbMediaHtml = `
-          <canvas class="card-waveform-canvas" data-id="${asset.id}" width="160" height="64" style="width:100%; height:100%; display:block;"></canvas>
-          ${asset.category === "music" ? `<div class="audio-scrub-cursor" aria-hidden="true"></div>` : ""}
-          <div class="card-play-overlay">${isPlaying ? "⏸" : "▶"}</div>
-        `;
-      }
-
-      html += `
-        <div class="grid-card ${isSelected ? "selected" : ""}" data-id="${asset.id}" draggable="true" title="Drag to Timeline / Bin • Double-click to place on empty timeline layer">
-          <div class="card-preview-thumb play-trigger ${isPlaying ? "playing" : ""}" data-id="${asset.id}">
-            ${mogrtGridBadge ? `<div class="card-status-corner">${mogrtGridBadge}</div>` : ""}
-            <button class="star-btn card-star-btn ${isFav ? "active" : ""}" data-id="${asset.id}" title="${isFav ? "Remove Favorite" : "Add to Favorites"}">${isFav ? "★" : "☆"}</button>
-            ${thumbMediaHtml}
-          </div>
-          <span class="card-name" title="${asset.name}">${asset.name}</span>
-          <div class="card-footer" style="justify-content:space-between; width:100%;">
-            <span class="cat-pill ${catClass}">${asset.category}</span>
-            <div style="display:flex; align-items:center; gap:4px; width:100%;">
-              ${isPlaying && asset.category === "music" ? `<button class="btn-icon card-stop-btn" data-id="${asset.id}" title="Stop Music" style="margin-left:auto; font-size:10px; padding:1px 6px; line-height:1.3; background:rgba(32,184,234,0.18); color:#74d9ff; border-color:rgba(32,184,234,0.45);">⏸ Stop</button>` : ""}
-              ${isRenderableAsset(asset) ? `<button class="card-render-dot card-quick-render ${isMogrtPreviewRendered(asset) ? "rendered" : "needs-render"}" style="margin-left:auto !important;" data-id="${asset.id}" title="${isMogrtPreviewRendered(asset) ? "Preview Rendered & Ready" : "Click to Render Preview"}"></button>` : ""}
-            </div>
-          </div>
-        </div>
-      `;
-    });
+    for (let i = 0; i < renderedCount; i++) {
+      html += buildGridCardHtml(items[i]);
+    }
     html += `</div>`;
+    if (renderedCount < items.length) {
+      html += `<div id="gridScrollSentinel" style="padding:10px; text-align:center; font-size:11px; color:var(--text-secondary);">Loading more (${items.length - renderedCount} remaining)...</div>`;
+    }
     els.assetsContainer.innerHTML = html;
     attachAssetEvents();
     drawCardWaveforms();
     drawPresetCardCanvases();
+
+    if (renderedCount < items.length && typeof IntersectionObserver !== "undefined") {
+      const sentinel = document.getElementById("gridScrollSentinel");
+      const gridEl = els.assetsContainer.querySelector(".assets-grid");
+      if (sentinel && gridEl) {
+        state._gridScrollObserver = new IntersectionObserver((entries) => {
+          if (!entries.some(en => en.isIntersecting)) return;
+          const nextEnd = Math.min(items.length, renderedCount + BATCH_SIZE);
+          let chunkHtml = "";
+          for (let i = renderedCount; i < nextEnd; i++) {
+            chunkHtml += buildGridCardHtml(items[i]);
+          }
+          renderedCount = nextEnd;
+          gridEl.insertAdjacentHTML("beforeend", chunkHtml);
+          if (renderedCount >= items.length) {
+            state._gridScrollObserver.disconnect();
+            sentinel.remove();
+          } else {
+            sentinel.textContent = `Loading more (${items.length - renderedCount} remaining)...`;
+          }
+          attachAssetEvents();
+          drawCardWaveforms();
+          drawPresetCardCanvases();
+        }, { root: els.assetsContainer, rootMargin: "300px 0px" });
+        state._gridScrollObserver.observe(sentinel);
+      }
+    }
   }
 
   function drawPresetCardCanvases() {
@@ -3348,6 +4122,27 @@
     return peaks;
   }
 
+  state._waveformQueue = state._waveformQueue || [];
+  state._waveformActiveCount = state._waveformActiveCount || 0;
+
+  function _enqueueWaveformJob(fn) {
+    return new Promise((resolve) => {
+      state._waveformQueue.push({ fn, resolve });
+      _drainWaveformQueue();
+    });
+  }
+
+  function _drainWaveformQueue() {
+    while (state._waveformActiveCount < 2 && state._waveformQueue.length > 0) {
+      const { fn, resolve } = state._waveformQueue.shift();
+      state._waveformActiveCount++;
+      Promise.resolve().then(fn).then(resolve, () => resolve(null)).finally(() => {
+        state._waveformActiveCount--;
+        _drainWaveformQueue();
+      });
+    }
+  }
+
   async function extractAudioPeaks(asset, numBars = 48) {
     if (state.audioWaveformCache[asset.id]) return state.audioWaveformCache[asset.id];
     if (asset.isPreset || !asset.url) {
@@ -3356,48 +4151,59 @@
       return p;
     }
 
-    try {
-      let arrayBuf = null;
-      if (typeof require === "function" && (asset.nativePath || asset.filePath)) {
-        const fs = require("fs");
-        const fp = asset.nativePath || asset.filePath;
-        if (fs.existsSync(fp)) {
-          const b = fs.readFileSync(fp);
-          arrayBuf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
-        }
-      }
-      if (!arrayBuf && asset.url && (asset.url.startsWith("blob:") || asset.url.startsWith("http"))) {
-        const resp = await fetch(asset.url);
-        arrayBuf = await resp.arrayBuffer();
-      }
-      if (arrayBuf) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (AudioCtx) {
-          const ctx = new AudioCtx();
-          const audioBuf = await ctx.decodeAudioData(arrayBuf);
-          const chData = audioBuf.getChannelData(0);
-          const blockSize = Math.max(1, Math.floor(chData.length / numBars));
-          const peaks = [];
-          for (let i = 0; i < numBars; i++) {
-            const start = i * blockSize;
-            let max = 0;
-            const step = Math.max(1, Math.floor(blockSize / 40));
-            for (let j = 0; j < blockSize && start + j < chData.length; j += step) {
-              const abs = Math.abs(chData[start + j]);
-              if (abs > max) max = abs;
+    return _enqueueWaveformJob(async () => {
+      if (state.audioWaveformCache[asset.id]) return state.audioWaveformCache[asset.id];
+      try {
+        let arrayBuf = null;
+        const MAX_DECODE_BYTES = 15 * 1024 * 1024; // Skip RAM decode for >15MB files to prevent crashes
+        if (typeof require === "function" && (asset.nativePath || asset.filePath)) {
+          const fs = require("fs");
+          const fp = asset.nativePath || asset.filePath;
+          if (fs.existsSync(fp)) {
+            const st = fs.statSync(fp);
+            if (st.size <= MAX_DECODE_BYTES) {
+              const b = fs.promises ? await fs.promises.readFile(fp) : fs.readFileSync(fp);
+              arrayBuf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
             }
-            peaks.push(Math.max(0.05, Math.min(1, max)));
           }
-          try { ctx.close(); } catch (e) {}
-          state.audioWaveformCache[asset.id] = peaks;
-          return peaks;
         }
-      }
-    } catch (e) {}
+        if (!arrayBuf && asset.url && (asset.url.startsWith("blob:") || asset.url.startsWith("http"))) {
+          const resp = await fetch(asset.url);
+          const len = Number(resp.headers.get("content-length") || 0);
+          if (!len || len <= MAX_DECODE_BYTES) {
+            arrayBuf = await resp.arrayBuffer();
+          }
+        }
+        if (arrayBuf && arrayBuf.byteLength <= MAX_DECODE_BYTES) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) {
+            if (!state._sharedWaveformCtx || state._sharedWaveformCtx.state === "closed") {
+              state._sharedWaveformCtx = new AudioCtx();
+            }
+            const audioBuf = await state._sharedWaveformCtx.decodeAudioData(arrayBuf);
+            const chData = audioBuf.getChannelData(0);
+            const blockSize = Math.max(1, Math.floor(chData.length / numBars));
+            const peaks = [];
+            for (let i = 0; i < numBars; i++) {
+              const start = i * blockSize;
+              let max = 0;
+              const step = Math.max(1, Math.floor(blockSize / 40));
+              for (let j = 0; j < blockSize && start + j < chData.length; j += step) {
+                const abs = Math.abs(chData[start + j]);
+                if (abs > max) max = abs;
+              }
+              peaks.push(Math.max(0.05, Math.min(1, max)));
+            }
+            state.audioWaveformCache[asset.id] = peaks;
+            return peaks;
+          }
+        }
+      } catch (e) {}
 
-    const fallback = getPresetWaveformPeaks(asset, numBars);
-    state.audioWaveformCache[asset.id] = fallback;
-    return fallback;
+      const fallback = getPresetWaveformPeaks(asset, numBars);
+      state.audioWaveformCache[asset.id] = fallback;
+      return fallback;
+    });
   }
 
   function renderWaveformToCanvas(canvas, peaks) {
@@ -3429,12 +4235,31 @@
   }
 
   function drawCardWaveforms() {
-    document.querySelectorAll(".card-waveform-canvas").forEach(async (canvas) => {
+    if (state._waveformObserver) state._waveformObserver.disconnect();
+    const canvases = document.querySelectorAll(".card-waveform-canvas");
+    if (canvases.length === 0) return;
+
+    const renderCanvas = async (canvas) => {
+      if (canvas.dataset.waveformDrawn === "1") return;
+      canvas.dataset.waveformDrawn = "1";
       const asset = state.assets.find(a => a.id === canvas.dataset.id);
       if (!asset) return;
       const peaks = await extractAudioPeaks(asset, 48);
       renderWaveformToCanvas(canvas, peaks);
-    });
+    };
+
+    if (typeof IntersectionObserver !== "undefined" && els.assetsContainer) {
+      state._waveformObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (!entry.isIntersecting) return;
+          state._waveformObserver.unobserve(entry.target);
+          renderCanvas(entry.target);
+        });
+      }, { root: els.assetsContainer, rootMargin: "200px 0px" });
+      canvases.forEach(c => state._waveformObserver.observe(c));
+    } else {
+      canvases.forEach(c => renderCanvas(c));
+    }
   }
 
   function attachAssetEvents() {
@@ -3539,6 +4364,7 @@
     document.querySelectorAll(".asset-row, .grid-card").forEach(el => {
       el.addEventListener("mousedown", (e) => {
         if (e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
+        state.lastSelectionContext = "preview";
         const assetId = el.dataset.id;
         const asset = state.assets.find(a => a.id === assetId);
         if (asset) {
@@ -3548,6 +4374,7 @@
       });
 
       el.addEventListener("click", (e) => {
+        state.lastSelectionContext = "preview";
         const assetId = el.dataset.id;
         const asset = state.assets.find(a => a.id === assetId);
         if (!asset) return;
@@ -3607,6 +4434,48 @@
       const thumbVid = el.querySelector(".card-preview-thumb video");
       const audioScrubThumb = el.classList.contains("grid-card") ? el.querySelector(".card-preview-thumb") : null;
       const audioAsset = state.assets.find(a => a.id === el.dataset.id);
+      if (audioScrubThumb && audioAsset && (audioAsset.category === "sfx" || audioAsset.category === "music") && audioAsset.url) {
+        const startHoverAudio = () => {
+          if (state.currentPlayingAsset && state.currentPlayingAsset.id === audioAsset.id) return;
+          const hoverEl = state.audioHoverElement;
+          state.hoverPlayAssetId = audioAsset.id;
+          if (hoverEl.src !== audioAsset.url) {
+            hoverEl.src = audioAsset.url;
+          }
+          hoverEl.volume = state.volume;
+          const seekAndPlayHover = () => {
+            if (state.hoverPlayAssetId !== audioAsset.id) return;
+            if (audioAsset.category === "music") {
+              const savedPos = state.audioScrubPositions.get(audioAsset.id);
+              const ratioPos = (state.audioScrubAssetId === audioAsset.id && state.audioScrubCard && Number.isFinite(hoverEl.duration))
+                ? state.audioScrubPendingRatio * hoverEl.duration
+                : null;
+              const startAt = savedPos !== undefined ? savedPos : (ratioPos !== null ? ratioPos : 0);
+              if (Number.isFinite(startAt) && startAt > 0 && Number.isFinite(hoverEl.duration)) {
+                try { hoverEl.currentTime = Math.min(startAt, Math.max(0, hoverEl.duration - 0.05)); } catch (err) {}
+              }
+            } else {
+              try { hoverEl.currentTime = 0; } catch (err) {}
+            }
+            hoverEl.play().catch(() => {});
+          };
+          if (hoverEl.readyState >= 1) seekAndPlayHover();
+          else hoverEl.addEventListener("loadedmetadata", seekAndPlayHover, { once: true });
+        };
+        const stopHoverAudio = () => {
+          if (state.hoverPlayAssetId === audioAsset.id) state.hoverPlayAssetId = null;
+          try {
+            state.audioHoverElement.pause();
+            state.audioHoverElement.currentTime = 0;
+          } catch (err) {}
+          if (audioAsset.category === "music" && state.currentPlayingAsset && state.currentPlayingAsset.id === audioAsset.id) {
+            stopAudioPlayback();
+          }
+        };
+        audioScrubThumb.addEventListener("mouseenter", startHoverAudio);
+        audioScrubThumb.addEventListener("mouseleave", stopHoverAudio);
+      }
+
       if (audioScrubThumb && audioAsset && audioAsset.category === "music" && audioAsset.url) {
         const scrubCursor = audioScrubThumb.querySelector(".audio-scrub-cursor");
         let suppressNextClick = false;
@@ -3734,15 +4603,17 @@
         el.classList.remove("dragging");
         const assetId = el.dataset.id;
         const asset = state.assets.find(a => a.id === assetId);
-        if (!asset || asset.category !== "mogrt") return;
+        if (!asset) return;
+        const isAE = PProBridge && PProBridge.hostApp === "AEFT";
+        if (!isAE && asset.category !== "mogrt") return;
 
-        // Workaround: Premiere Timeline blocks native .mogrt OS drops, so if dragged outside panel, insert via ExtendScript at Playhead
+        // Workaround: Premiere Timeline blocks native .mogrt OS drops; AE Timeline blocks CEP virtual drops
         const outsidePanel = e.clientX <= 0 || e.clientY <= 0 || e.clientX >= window.innerWidth || e.clientY >= window.innerHeight;
         if (outsidePanel && PProBridge.isCEP) {
-          showToast(`⚡ Dropping "${asset.cleanName || asset.name}" to empty track at Playhead...`);
+          showToast(`⚡ Dropping "${asset.cleanName || asset.name}" to Timeline at Playhead...`);
           const res = await PProBridge.insertToTimelineEmptyTrack(asset);
           if (res && res.success) {
-            showToast(`🎬 ${res.message || "MOGRT added!"}`);
+            showToast(`🎬 ${res.message || "Added to Timeline!"}`);
           } else {
             showToast(`⚠️ ${res ? res.message : "Timeline insert failed"}`);
           }
@@ -4715,6 +5586,10 @@
   }
 
   function playAudioAsset(asset) {
+    if (state.audioHoverElement) {
+      state.hoverPlayAssetId = null;
+      try { state.audioHoverElement.pause(); } catch (e) {}
+    }
     const isMusic = asset.category === "music";
     const savedScrubPosition = isMusic ? state.audioScrubPositions.get(asset.id) : undefined;
     const activeScrubRatio = isMusic && state.audioScrubAssetId === asset.id && state.audioScrubCard
@@ -5053,15 +5928,17 @@
   }
 
   function showHelpInfo() {
-    alert(
-      "Demon Assets Manager 😈 (Premiere Pro)\n\n" +
-      "1. ✊ Drag & Drop: Kisi bhi asset ko drag karke sidhe Timeline ya Project Bin me drop karein!\n" +
-      "2. ⚡ Double-Click: Kisi bhi track/asset par double-click karein, wo turant Timeline me empty layer/track par playhead par insert ho jayega!\n" +
-      "3. 📥 + Add Files: Har section me apne PC se audio/video/MOGRT files import karein!\n" +
-      "4. 📂 Move: File ko sunte/dekhate hue turant kisi bhi subfolder me move karein!\n" +
-      "5. 📁 Nested Subfolders: Subfolder ke andar ek aur subfolder banane ke liye '+ New Folder' me Parent Folder select karein!\n" +
-      "6. ➕ Import: Premiere Pro Project Bin me auto-import karein."
-    );
+    const helpModal = document.getElementById("helpModal");
+    if (!helpModal) return;
+    helpModal.classList.add("show");
+    const closeBtn = document.getElementById("btnCloseHelpModal");
+    if (closeBtn && !closeBtn._boundHelpClose) {
+      closeBtn._boundHelpClose = true;
+      closeBtn.addEventListener("click", () => helpModal.classList.remove("show"));
+      helpModal.addEventListener("click", (e) => {
+        if (e.target === helpModal) helpModal.classList.remove("show");
+      });
+    }
   }
 
   function getCategoryIcon(cat) {

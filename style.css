@@ -2464,3 +2464,11 @@ body {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
   transition: transform 0.16s ease, opacity 0.16s ease;
 }
+
+.tree-sub-btn.drop-before {
+  box-shadow: inset 0 2px 0 0 #66d9ef;
+}
+
+.tree-sub-btn.drop-after {
+  box-shadow: inset 0 -2px 0 0 #66d9ef;
+}

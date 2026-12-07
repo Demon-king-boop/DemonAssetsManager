@@ -1330,7 +1330,13 @@ const PProBridge = {
             "-b:v", "100k", "-crf", "40", "-row-mt", "1",
             "-an", "-f", "webm", outputPath
           ];
-          execFile(ffmpegPath, fallbackArgs, { windowsHide: true, timeout: 60000 }, (fallbackErr, fallbackOut, fallbackStderr) => {
+          this._activeRenderProc = execFile(ffmpegPath, fallbackArgs, { windowsHide: true, timeout: 60000 }, (fallbackErr, fallbackOut, fallbackStderr) => {
+            this._activeRenderProc = null;
+            this._activeRenderOutPath = "";
+            if (this._renderCancelled) {
+              try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch (e) { }
+              return resolve({ success: false, cancelled: true, message: "Render cancelled." });
+            }
             try {
               if (!fallbackErr && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 512) {
                 return resolve({ success: true, previewPath: outputPath, previewUrl: "file:///" + outputPath.replace(/\\/g, "/"), message: "Low-bitrate VP9 WebM preview rendered!" });
@@ -1400,11 +1406,21 @@ const PProBridge = {
       // Fast direct FFmpeg render for .mov / video transitions & overlays (no Premiere Project/Timeline pollution)
       if (!isMogrtAsset) {
         const ffRes = await this.renderVideoWithFfmpeg(rawPath, outMp4);
-        if (ffRes.success) return ffRes;
+        if (ffRes.success || ffRes.cancelled || this._renderCancelled) {
+          if (ffRes.cancelled || this._renderCancelled) {
+            try { if (fs.existsSync(outMp4)) fs.unlinkSync(outMp4); } catch (e) { }
+            return { success: false, cancelled: true, message: "Render cancelled." };
+          }
+          return ffRes;
+        }
         ffmpegFailureMessage = ffRes.message || "FFmpeg preview conversion failed.";
         if (!this.isCEP || !window.__adobe_cep__) return ffRes;
         try { if (fs.existsSync(outMp4)) fs.unlinkSync(outMp4); } catch (e) { }
         console.warn("[PProBridge] FFmpeg preview failed; trying Premiere encoder fallback:", ffRes.message);
+      }
+
+      if (this._renderCancelled) {
+        return { success: false, cancelled: true, message: "Render cancelled." };
       }
 
       if (!this.isCEP || !window.__adobe_cep__) {
@@ -1426,31 +1442,54 @@ const PProBridge = {
       const script = `
         (function() {
           if (!app.project) return JSON.stringify({ success: false, message: "No active project open in Premiere Pro." });
+          var isMogrtFile = "${escFile}".toLowerCase().slice(-6) === ".mogrt";
           var seq = app.project.activeSequence;
-          if (!seq) return JSON.stringify({ success: false, message: "Pehle Premiere Pro me koi Sequence open karein!" });
+          var createdTempSeq = false;
 
-          var origIn = seq.getInPoint();
-          var origOut = seq.getOutPoint();
-          var vTrackIdx = seq.videoTracks.numItems - 1;
-          for (var v = 0; v < seq.videoTracks.numItems; v++) {
-            if (seq.videoTracks[v].clips.numItems === 0) {
-              vTrackIdx = v;
-              break;
+          function cleanupTempSeq() {
+            if (createdTempSeq && seq) {
+              try { app.project.deleteSequence(seq); } catch(dEx) {}
+              seq = null;
             }
           }
 
-          var startTick = seq.end || "0";
-          var clip = null;
-          var isMogrtFile = "${escFile}".toLowerCase().slice(-6) === ".mogrt";
-
           if (isMogrtFile) {
+            if (!seq) {
+              try {
+                seq = app.project.createNewSequence("__DemonTempRender__", "demon_tmp_" + (new Date().getTime()));
+                if (seq) createdTempSeq = true;
+              } catch(seqEx) {}
+              if (!seq && app.project.activeSequence) {
+                seq = app.project.activeSequence;
+                createdTempSeq = true;
+              }
+              if (!seq && app.project.sequences && app.project.sequences.numSequences > 0) {
+                seq = app.project.sequences[0];
+              }
+            }
+            if (!seq) return JSON.stringify({ success: false, message: "Premiere Pro me koi Sequence create ya open nahi ho payi." });
+
+            var origIn = seq.getInPoint();
+            var origOut = seq.getOutPoint();
+            var vTrackIdx = seq.videoTracks.numItems - 1;
+            for (var v = 0; v < seq.videoTracks.numItems; v++) {
+              if (seq.videoTracks[v].clips.numItems === 0) {
+                vTrackIdx = v;
+                break;
+              }
+            }
+
+            var startTick = createdTempSeq ? "0" : (seq.end || "0");
+            var clip = null;
             try {
               clip = seq.importMGT("${escFile}", startTick, vTrackIdx, 0);
             } catch(e) {
+              cleanupTempSeq();
               return JSON.stringify({ success: false, message: "MOGRT import error: " + e.toString() });
             }
 
             if (!clip) {
+              cleanupTempSeq();
               return JSON.stringify({ success: false, message: "MOGRT import returned null." });
             }
 
@@ -1468,12 +1507,16 @@ const PProBridge = {
             } catch(ex) {
               try { clip.remove(0, 0); } catch(r) {}
               try { seq.setInPoint(origIn); seq.setOutPoint(origOut); } catch(r) {}
-              return JSON.stringify({ success: false, message: "MOGRT Export error: " + ex.toString() });
+              cleanupTempSeq();
+              var exStr = ex.toString();
+              var isUserCancel = /cancel|abort/i.test(exStr);
+              return JSON.stringify({ success: false, cancelled: isUserCancel, message: "MOGRT Export error: " + exStr });
             }
 
             try { clip.remove(0, 0); } catch(r) {}
             try { seq.setInPoint(origIn); seq.setOutPoint(origOut); } catch(r) {}
-            return JSON.stringify({ success: true, rendered: true, ok: ok });
+            cleanupTempSeq();
+            return JSON.stringify({ success: true, rendered: true, ok: !!ok });
 
           } else {
             // --- .mov / video transition: use app.encoder.encodeFile directly ---
@@ -1510,13 +1553,25 @@ const PProBridge = {
         })();
       `;
 
+      const self = this;
       return new Promise((resolve) => {
+        if (self._renderCancelled) {
+          return resolve({ success: false, cancelled: true, message: "Render cancelled." });
+        }
         window.__adobe_cep__.evalScript(script, (res) => {
+          if (self._renderCancelled) {
+            try { if (fs.existsSync(outMp4)) fs.unlinkSync(outMp4); } catch (e) { }
+            return resolve({ success: false, cancelled: true, message: "Render cancelled." });
+          }
           let parsed = null;
           try { parsed = JSON.parse(res); } catch (e) { }
 
-          // If ExtendScript reported failure, return immediately
+          // If ExtendScript reported failure, return immediately (preserve cancelled flag)
           if (parsed && !parsed.success) {
+            if (parsed.cancelled || /cancel|abort/i.test(parsed.message || "")) {
+              try { if (fs.existsSync(outMp4)) fs.unlinkSync(outMp4); } catch (e) { }
+              return resolve({ success: false, cancelled: true, message: parsed.message || "Export cancelled in Premiere Pro." });
+            }
             return resolve({ success: false, message: [parsed.message || "ExtendScript error.", ffmpegFailureMessage].filter(Boolean).join(" | ") });
           }
 
@@ -1527,6 +1582,10 @@ const PProBridge = {
           let elapsed = 0;
 
           function pollForFile() {
+            if (self._renderCancelled) {
+              try { if (fs.existsSync(outMp4)) fs.unlinkSync(outMp4); } catch (e) { }
+              return resolve({ success: false, cancelled: true, message: "Render cancelled." });
+            }
             try {
               if (fs.existsSync(outMp4) && fs.statSync(outMp4).size > 512) {
                 return resolve({
@@ -1542,7 +1601,7 @@ const PProBridge = {
             if (elapsed >= maxWaitMs) {
               const encoderInfo = parsed ? `AME encodeFile=${parsed.ok}; ${parsed.encErr || "no AME error returned"}` : "AME returned no status";
               const ffmpegInfo = ffmpegFailureMessage ? `FFmpeg: ${ffmpegFailureMessage}` : "";
-              return resolve({ success: false, message: ["Render timeout: output MP4 nahi bani.", encoderInfo, ffmpegInfo].filter(Boolean).join(" | ") });
+              return resolve({ success: false, cancelled: true, message: ["Render cancelled or timeout: output MP4 nahi bani.", encoderInfo, ffmpegInfo].filter(Boolean).join(" | ") });
             }
             setTimeout(pollForFile, pollMs);
           }
@@ -1551,10 +1610,20 @@ const PProBridge = {
             // Start polling immediately (encodeFile queues job in AME/encoder)
             setTimeout(pollForFile, pollMs);
           } else {
+            // If Premiere Pro's exportAsMediaDirect returned false OR produced no output file (user clicked Cancel on Premiere's Export dialog), abort batch immediately
+            if (parsed && parsed.rendered && (parsed.ok === false || !fs.existsSync(outMp4) || fs.statSync(outMp4).size <= 512)) {
+              try { if (fs.existsSync(outMp4)) fs.unlinkSync(outMp4); } catch (e) { }
+              return resolve({ success: false, cancelled: true, message: "Premiere Pro export cancelled." });
+            }
             // MOGRT: exportAsMediaDirect is synchronous; shrink to 640x360 low-bitrate via FFmpeg if available
             if (fs.existsSync(outMp4) && fs.statSync(outMp4).size > 512) {
               const tmpSmall = outMp4 + ".tmp.mp4";
-              this.renderVideoWithFfmpeg(outMp4, tmpSmall).then((ffRes) => {
+              self.renderVideoWithFfmpeg(outMp4, tmpSmall).then((ffRes) => {
+                if (self._renderCancelled || (ffRes && ffRes.cancelled)) {
+                  try { if (fs.existsSync(tmpSmall)) fs.unlinkSync(tmpSmall); } catch (e) { }
+                  try { if (fs.existsSync(outMp4)) fs.unlinkSync(outMp4); } catch (e) { }
+                  return resolve({ success: false, cancelled: true, message: "Render cancelled." });
+                }
                 if (ffRes && ffRes.success && fs.existsSync(tmpSmall)) {
                   try {
                     fs.unlinkSync(outMp4);
@@ -1568,6 +1637,9 @@ const PProBridge = {
                   message: "Real MOGRT animation preview rendered!"
                 });
               });
+            } else if (parsed && parsed.rendered && parsed.ok === false) {
+              // User clicked Cancel inside Premiere Pro's native Export dialog
+              resolve({ success: false, cancelled: true, message: "Premiere Pro export cancelled." });
             } else {
               resolve({ success: false, message: (parsed && parsed.message) || "Preview render complete nahi ho paya." });
             }
@@ -1725,16 +1797,17 @@ const PProBridge = {
     try {
       const fs = require("fs");
       const path = require("path");
-      const { execFile } = require("child_process");
+      const { exec, execFile } = require("child_process");
       const normalized = path.normalize(targetPath.replace(/^file:\/+/i, ""));
       if (!fs.existsSync(normalized)) {
         return { success: false, message: "Path disk par maujood nahi hai: " + normalized };
       }
       if (process.platform === "win32") {
+        const safePath = normalized.replace(/"/g, "");
         if (isFile) {
-          execFile("explorer.exe", [`/select,${normalized}`]);
+          exec(`explorer.exe /select,"${safePath}"`);
         } else {
-          execFile("explorer.exe", [normalized]);
+          exec(`explorer.exe "${safePath}"`);
         }
       } else if (process.platform === "darwin") {
         execFile("open", isFile ? ["-R", normalized] : [normalized]);
@@ -1786,7 +1859,7 @@ const PProBridge = {
     }
   },
 
-  APP_VERSION: "1.1.0",
+  APP_VERSION: "1.1.1",
   UPDATE_MANIFEST_URL: "https://raw.githubusercontent.com/Demon-king-boop/DemonAssetsManager/main/version.json",
 
   _compareVersions(a, b) {

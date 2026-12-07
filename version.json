@@ -1,6 +1,6 @@
 {
-  "version": "1.1.0",
-  "notes": "After Effects + Shared Library Sync, Hover-to-Play, Reveal in Explorer, F2 Rename, Drag Reorder & Shortcuts Guide",
+  "version": "1.1.1",
+  "notes": "OS Folder Drag-Drop, Heavy Import Crash Fix, Subfolder Reorder, AE MOGRT & Shared Library",
   "zipUrl": "https://github.com/Demon-king-boop/DemonAssetsManager/releases/latest/download/DemonAssetsManager_Update.zip",
   "installerUrl": "https://github.com/Demon-king-boop/DemonAssetsManager/releases/latest/download/DemonAssetsManager_Setup.exe"
 }

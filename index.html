@@ -29,14 +29,6 @@
       <span id="hostConnectionStatus" style="display:inline-flex; align-items:center; color:#aaa;" title="Checking Premiere Pro connection…">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
       </span>
-      <button id="btnRenameSubfolder" class="btn-icon" title="Rename Selected Subfolder"
-        style="background:transparent; border:none; padding:2px 3px; color:#ffd166; display:inline-flex; align-items:center;">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" fill="currentColor" fill-opacity="0.18"/></svg>
-      </button>
-      <button id="btnDeleteSubfolder" class="btn-icon" title="Delete Selected Subfolder"
-        style="display:none; background:transparent; border:none; padding:2px 3px; color:#ff8fa3; align-items:center;">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" fill="currentColor" fill-opacity="0.14"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
-      </button>
       <button id="btnCachePath" class="btn-icon" title="Change MOGRT Render Preview Cache Folder Path"
         style="background:transparent; border:none; padding:2px 3px; color:#74b9ff; display:inline-flex; align-items:center;">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" fill="currentColor" fill-opacity="0.14"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
@@ -76,9 +68,13 @@
       <div class="tree-list" id="treeList">
         <!-- Dynamic Category -> Subfolder -> Asset Tree rendered by main.js -->
       </div>
-      <div class="sidebar-size-row" style="display:flex; align-items:center; justify-content:center; padding:6px 8px;">
+      <div class="sidebar-size-row" style="display:flex; align-items:center; justify-content:center; gap:6px; padding:6px 8px;">
         <input type="range" id="gridSizeSlider" min="90" max="260" value="155" title="Preview Card Size (Chota / Bada)"
           style="width:100%; accent-color:var(--accent-blue); cursor:pointer;">
+        <div id="volumeControlWrap" style="display:none; align-items:center; gap:4px; padding:1px 5px; border-radius:4px; border:1px solid rgba(102,217,239,0.28); background:rgba(102,217,239,0.08); flex-shrink:0;" title="Audio Preview Volume">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#66d9ef" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#66d9ef" fill-opacity="0.2"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+          <input type="range" id="volumeSlider" class="volume-slider" min="0" max="1" step="0.05" value="0.8" aria-label="Audio Preview Volume" style="width:52px;">
+        </div>
       </div>
       <div class="sidebar-footer-actions">
         <button class="btn-import-section" id="btnImportToSection" title="Import File" style="color:#66d9ef;">
@@ -90,9 +86,8 @@
         <button class="btn-new-folder" id="btnOpenNewFolderModal" title="Create Folder" style="color:#c59bff;">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="currentColor" fill-opacity="0.14"/><line x1="12" y1="11" x2="12" y2="17"/><line x1="9" y1="14" x2="15" y2="14"/></svg>
         </button>
-        <button id="btnMasterLibrary" class="btn-icon" title="Set Library" style="color:#ffb86c;">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" fill="currentColor" fill-opacity="0.16"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
-        </button>
+        <button class="btn-icon selection-toolbar-btn" id="btnBatchRenderMogrt" style="display:none; background:rgba(224,86,253,0.16); color:#ff9ff3; border-color:rgba(224,86,253,0.55); white-space:nowrap;" title="Render Previews">Render</button>
+        <button class="btn-icon selection-toolbar-btn" id="btnMoveSelected" style="display:none; background:rgba(20,115,230,0.2); color:#74b9ff; border-color:rgba(20,115,230,0.55);" title="Move Selected">Move</button>
       </div>
     </aside>
 
@@ -108,19 +103,6 @@
       </div>
       <input type="file" id="sectionFileInput" multiple style="display:none;">
       <input type="file" id="sectionFolderInput" webkitdirectory directory multiple style="display:none;">
-
-      <!-- Preview window toolbar stays above the assets grid. -->
-      <div id="previewFolderHeader" style="display:none; width:100%; min-height:32px; box-sizing:border-box; padding:4px 8px; font-size:12px; font-weight:600; color:var(--text-primary); border:1px solid rgba(255,255,255,0.14); border-radius:6px; flex:0 0 32px; align-items:center; justify-content:space-between; gap:8px;">
-        <span id="previewFolderTitle" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;"></span>
-        <div style="display:flex; align-items:center; gap:5px; flex-shrink:0;">
-          <div id="volumeControlWrap" style="display:none; align-items:center; gap:5px; padding:1px 6px; border-radius:4px; border:1px solid rgba(102,217,239,0.28); background:rgba(102,217,239,0.08);" title="Audio Preview Volume">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#66d9ef" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#66d9ef" fill-opacity="0.2"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
-            <input type="range" id="volumeSlider" class="volume-slider" min="0" max="1" step="0.05" value="0.8" aria-label="Audio Preview Volume">
-          </div>
-          <button class="btn-icon selection-toolbar-btn" id="btnBatchRenderMogrt" style="display:none; background:rgba(224,86,253,0.18); color:#ff9ff3; border-color:#e056fd; font-size:10px; padding:2px 8px; white-space:nowrap;" title="Selected items ke previews render karein">Render</button>
-          <button class="btn-icon selection-toolbar-btn" id="btnMoveSelected" style="display:none; font-size:10px; padding:2px 8px; background:rgba(20,115,230,0.22); color:#74b9ff; border-color:#1473e6;" title="Selected items ko kisi folder me move karein">Move</button>
-        </div>
-      </div>
       <div class="preview-box-wrap" style="flex:1; display:flex; flex-direction:column; min-height:0; border:1px solid rgba(255,255,255,0.14); border-radius:6px; overflow:hidden;">
         <main class="assets-container" id="assetsContainer">
           <!-- Dynamic preview cards rendered by main.js -->
@@ -377,12 +359,69 @@
     </div>
   </div>
 
+  <!-- Help & Shortcuts Guide Modal (opened via Indicator Dot) -->
+  <div class="preview-modal" id="helpModal">
+    <div class="preview-modal-box" style="max-width: 560px; max-height: 84vh; display:flex; flex-direction:column;">
+      <div class="modal-header">
+        <span class="modal-title">😈 Demon Assets Manager — Buttons &amp; Shortcuts</span>
+        <button class="modal-close" id="btnCloseHelpModal">✕</button>
+      </div>
+      <div style="overflow-y:auto; padding-right:4px; display:flex; flex-direction:column; gap:12px; font-size:11.5px; color:var(--text-secondary);">
+        <div>
+          <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:#66d9ef; margin-bottom:6px;">Buttons &amp; Controls</div>
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px;">
+            <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px 8px;"><strong style="color:var(--text-primary);">Category Icons (1–8):</strong> Switch sections; glowing dot = unrendered items</div>
+            <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px 8px;"><strong style="color:var(--text-primary);">Link Icon:</strong> Premiere Pro / After Effects host connection status</div>
+            <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px 8px;"><strong style="color:var(--text-primary);">Cache Path:</strong> Set folder for rendered MOGRT / video previews</div>
+            <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px 8px;"><strong style="color:var(--text-primary);">Refresh:</strong> Reload asset list &amp; sync folder views</div>
+            <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px 8px;"><strong style="color:var(--text-primary);">Status Dot:</strong> Green = all rendered, Magenta = pending (Click = Guide)</div>
+            <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px 8px;"><strong style="color:var(--text-primary);">Render / Stop:</strong> Batch render previews (1-click Stop cancels all)</div>
+            <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px 8px;"><strong style="color:var(--text-primary);">Import / Folder / +:</strong> Add files, folders, or create subfolders</div>
+            <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:6px; padding:6px 8px;"><strong style="color:var(--text-primary);">Move &amp; Volume:</strong> Move selected items; saved volume for SFX/BGM</div>
+          </div>
+        </div>
+        <div>
+          <div style="font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.5px; color:#c59bff; margin-bottom:6px;">Keyboard &amp; Mouse Shortcuts</div>
+          <table style="width:100%; border-collapse:collapse; font-size:11px;">
+            <tbody>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Ctrl + F</code> / <code>/</code></td><td style="padding:4px 6px;">Open &amp; focus Search (<code>Esc</code> clears &amp; closes)</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>1</code> – <code>8</code></td><td style="padding:4px 6px;">Switch main categories</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>←</code> <code>→</code> <code>↑</code> <code>↓</code></td><td style="padding:4px 6px;">Navigate cards (auto-plays video preview)</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Space</code></td><td style="padding:4px 6px;">Play / Stop selected SFX or Music</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Enter</code> / <code>Double-Click</code></td><td style="padding:4px 6px;">Insert asset to Timeline / Comp at playhead</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Hover</code> (SFX / BGM)</td><td style="padding:4px 6px;">Instant hover-play; drag/click BGM seek marker</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Right-Click</code></td><td style="padding:4px 6px;">Reveal asset or subfolder in File Explorer</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>F</code></td><td style="padding:4px 6px;">Toggle Favorite ⭐ on selected asset</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>F2</code></td><td style="padding:4px 6px;">Rename selected Subfolder or Asset</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Ctrl + A</code></td><td style="padding:4px 6px;">Select all visible assets in preview</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Shift + Click</code></td><td style="padding:4px 6px;">Range select (Preview cards, Sidebar folders/assets)</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Ctrl + Click</code></td><td style="padding:4px 6px;">Toggle / deselect individual item</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Delete</code> → <code>Enter</code></td><td style="padding:4px 6px;">Delete selected Assets or Subfolders</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Ctrl + Z</code> / <code>Ctrl + Y</code></td><td style="padding:4px 6px;">Undo / Redo (Delete, Move, Rename, Favorite)</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Drag Folder</code></td><td style="padding:4px 6px;">Reorder subfolders up/down in sidebar</td></tr>
+              <tr style="border-bottom:1px solid rgba(255,255,255,0.07);"><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>Esc</code> / Empty Click</td><td style="padding:4px 6px;">Deselect all items or close popup</td></tr>
+              <tr><td style="padding:4px 6px; color:var(--text-primary); font-weight:600; white-space:nowrap;"><code>F5</code></td><td style="padding:4px 6px;">Reload extension panel</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right-Click Context Menu -->
+  <div id="contextMenu" style="display:none; position:fixed; z-index:9999; min-width:170px; background:rgba(28,31,38,0.96); backdrop-filter:blur(8px); border:1px solid rgba(255,255,255,0.16); border-radius:7px; padding:4px; box-shadow:0 10px 28px rgba(0,0,0,0.5);">
+    <button id="ctxRevealExplorer" class="btn-icon" style="width:100%; justify-content:flex-start; gap:7px; padding:6px 10px; font-size:11.5px; border:none; background:transparent; color:var(--text-primary); border-radius:5px; text-align:left;">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#74b9ff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" fill="#74b9ff" fill-opacity="0.16"/></svg>
+      <span>Reveal in File Explorer</span>
+    </button>
+  </div>
+
   <!-- Toast Notification -->
   <div class="toast-notice" id="toastNotice">Asset imported to Project!</div>
 
   <!-- Scripts -->
-  <script src="ppro-bridge.js?v=20261207_01"></script>
-  <script src="main.js?v=20261207_01"></script>
+  <script src="ppro-bridge.js?v=20261207_02"></script>
+  <script src="main.js?v=20261207_02"></script>
 </body>
 
 </html>
