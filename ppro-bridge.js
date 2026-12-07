@@ -6,13 +6,20 @@
 const PProBridge = {
   isUXP: false,
   isCEP: false,
+  hostApp: "PPRO",
   fs: null,
 
   init() {
     // Check CEP
     if (typeof window !== "undefined" && window.__adobe_cep__) {
       this.isCEP = true;
-      console.log("[PProBridge] CEP environment detected (Premiere Pro Window -> Extensions).");
+      try {
+        const hostEnv = typeof window.__adobe_cep__.getHostEnvironment === "function"
+          ? JSON.parse(window.__adobe_cep__.getHostEnvironment() || "{}")
+          : {};
+        if (hostEnv && hostEnv.appId) this.hostApp = hostEnv.appId;
+      } catch (e) {}
+      console.log(`[PProBridge] CEP environment detected (${this.hostApp}).`);
       try {
         if (typeof window.__adobe_cep__.registerKeyEventsInterest === "function") {
           window.__adobe_cep__.registerKeyEventsInterest(JSON.stringify([
@@ -38,6 +45,7 @@ const PProBridge = {
             { keyCode: 40 },                                 // ArrowDown
             { keyCode: 49 }, { keyCode: 50 }, { keyCode: 51 }, { keyCode: 52 }, // 1-4
             { keyCode: 53 }, { keyCode: 54 }, { keyCode: 55 }, { keyCode: 56 }, // 5-8
+            { keyCode: 113 },                                // F2 (Rename)
             { keyCode: 116 }                                 // F5 (Refresh extension)
           ]));
         }
@@ -79,13 +87,18 @@ const PProBridge = {
       };
       const timeout = setTimeout(() => finish({ connected: false, environment: "CEP", error: "Premiere host did not respond" }), 3000);
       try {
+        const isAE = this.hostApp === "AEFT";
+        const hostName = isAE ? "After Effects" : "Premiere Pro";
+        const pingScript = isAE
+          ? '"HOST_OK|" + (app.version ? app.version : "unknown") + "|" + (app.project ? "1" : "0")'
+          : '"HOST_OK|" + (app.version ? app.version : "unknown") + "|" + (app.project ? "1" : "0")';
         window.__adobe_cep__.evalScript(
-          '"PPRO_OK|" + (app.version ? app.version : "unknown") + "|" + (app.project ? "1" : "0")',
+          pingScript,
           (raw) => {
             clearTimeout(timeout);
-            const match = typeof raw === "string" && raw.match(/^PPRO_OK\|([^|]+)\|([01])$/);
-            if (match) finish({ connected: true, environment: "CEP", host: "Premiere Pro", version: match[1], projectOpen: match[2] === "1" });
-            else finish({ connected: false, environment: "CEP", error: String(raw || "Premiere did not return a response") });
+            const match = typeof raw === "string" && raw.match(/^HOST_OK\|([^|]+)\|([01])$/);
+            if (match) finish({ connected: true, environment: "CEP", host: hostName, version: match[1], projectOpen: match[2] === "1" });
+            else finish({ connected: false, environment: "CEP", error: String(raw || `${hostName} did not return a response`) });
           }
         );
       } catch (e) {
@@ -325,6 +338,44 @@ const PProBridge = {
     const filePath = (asset.filePath || asset.nativePath || asset.name).replace(/\\/g, "\\\\");
     const categoryName = asset.category.toUpperCase();
     const subfolderName = (asset.subfolder && asset.subfolder !== "All" && asset.subfolder !== "General") ? asset.subfolder : "";
+
+    if (this.hostApp === "AEFT" && this.isCEP && window.__adobe_cep__) {
+      const aeImportScript = `
+        (function() {
+          if (!app.project) return JSON.stringify({ success: false, message: "No active project open in After Effects." });
+          var f = new File("${filePath}");
+          if (!f.exists) return JSON.stringify({ success: false, message: "File disk par nahi mili." });
+          function getOrCreateFolder(parentFolder, name) {
+            for (var i = 1; i <= app.project.numItems; i++) {
+              var it = app.project.item(i);
+              if (it instanceof FolderItem && it.name === name && it.parentFolder === parentFolder) return it;
+            }
+            var nf = app.project.items.addFolder(name);
+            nf.parentFolder = parentFolder;
+            return nf;
+          }
+          var rootFolder = getOrCreateFolder(app.project.rootFolder, "Demon Assets Manager");
+          var catFolder = getOrCreateFolder(rootFolder, "${categoryName}");
+          var finalFolder = catFolder;
+          var subName = "${subfolderName}";
+          if (subName) {
+            var parts = subName.split(" / ");
+            for (var p = 0; p < parts.length; p++) {
+              if (parts[p]) finalFolder = getOrCreateFolder(finalFolder, parts[p]);
+            }
+          }
+          var io = new ImportOptions(f);
+          var importedItem = app.project.importFile(io);
+          importedItem.parentFolder = finalFolder;
+          return JSON.stringify({ success: true, message: "Imported into " + finalFolder.name + " folder!" });
+        })();
+      `;
+      return new Promise((resolve) => {
+        window.__adobe_cep__.evalScript(aeImportScript, (result) => {
+          try { resolve(JSON.parse(result)); } catch (e) { resolve({ success: true, message: `Imported "${asset.name}" into After Effects!` }); }
+        });
+      });
+    }
 
     const script = `
       (function() {
@@ -577,6 +628,157 @@ const PProBridge = {
     const isMogrt = category === "mogrt";
     const categoryName = (asset.category || "General").toUpperCase();
     const subfolderName = (asset.subfolder && asset.subfolder !== "All" && asset.subfolder !== "General") ? asset.subfolder : "";
+
+    if (this.hostApp === "AEFT" && this.isCEP && window.__adobe_cep__) {
+      if (isMogrt) {
+        if (typeof require !== "function") {
+          return { success: false, message: "MOGRT extract karne ke liye Node.js required hai." };
+        }
+        try {
+          const fs = require("fs");
+          const path = require("path");
+          const os = require("os");
+          const { execFile } = require("child_process");
+          const rawMogrt = (asset.nativePath || asset.filePath || "").replace(/^file:\/+/i, "");
+          if (!rawMogrt || !fs.existsSync(rawMogrt)) {
+            return { success: false, message: "MOGRT file disk par nahi mili." };
+          }
+          const safeId = String(asset.id || Date.now()).replace(/[^a-zA-Z0-9_-]/g, "_");
+          const extractDir = path.join(os.tmpdir(), "demon_mogrt_ae_" + safeId);
+          fs.mkdirSync(extractDir, { recursive: true });
+          const tempZip = path.join(extractDir, "_src.zip");
+          fs.copyFileSync(rawMogrt, tempZip);
+          await new Promise((resolve, reject) => {
+            const psCmd = `$ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath '${tempZip.replace(/'/g, "''")}' -DestinationPath '${extractDir.replace(/'/g, "''")}' -Force`;
+            execFile("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psCmd], { windowsHide: true }, (err, stdout, stderr) => {
+              if (err) reject(new Error(stderr || err.message));
+              else resolve();
+            });
+          });
+          try { if (fs.existsSync(tempZip)) fs.unlinkSync(tempZip); } catch (e) {}
+
+          const findByExt = (dir, regex) => {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) {
+                const hit = findByExt(full, regex);
+                if (hit) return hit;
+              } else if (regex.test(entry.name)) {
+                return full;
+              }
+            }
+            return null;
+          };
+
+          let aepPath = findByExt(extractDir, /\.(aep|aet)$/i);
+          if (!aepPath) {
+            const aegraphicPath = findByExt(extractDir, /\.aegraphic$/i);
+            if (aegraphicPath) {
+              const aeDir = path.join(extractDir, "_aegraphic");
+              fs.mkdirSync(aeDir, { recursive: true });
+              const aeZip = path.join(aeDir, "_ae.zip");
+              fs.copyFileSync(aegraphicPath, aeZip);
+              await new Promise((resolve, reject) => {
+                const psCmd2 = `$ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath '${aeZip.replace(/'/g, "''")}' -DestinationPath '${aeDir.replace(/'/g, "''")}' -Force`;
+                execFile("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psCmd2], { windowsHide: true }, (err, stdout, stderr) => {
+                  if (err) reject(new Error(stderr || err.message));
+                  else resolve();
+                });
+              });
+              try { if (fs.existsSync(aeZip)) fs.unlinkSync(aeZip); } catch (e) {}
+              aepPath = findByExt(aeDir, /\.(aep|aet)$/i);
+            }
+          }
+          if (!aepPath) {
+            return { success: false, message: "Yeh Premiere-only MOGRT hai (iske andar .aep template nahi mila)." };
+          }
+
+          const escAep = aepPath.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+          const aeMogrtScript = `
+            (function() {
+              if (!app.project) return JSON.stringify({ success: false, message: "No active project open in After Effects." });
+              var f = new File("${escAep}");
+              if (!f.exists) return JSON.stringify({ success: false, message: "Extracted .aep nahi mili." });
+              var activeComp = (app.project.activeItem && app.project.activeItem instanceof CompItem) ? app.project.activeItem : null;
+              app.beginUndoGroup("Demon MOGRT Template");
+              try {
+                var io = new ImportOptions(f);
+                var imported = app.project.importFile(io);
+                function findTargetComp(node) {
+                  if (!node) return null;
+                  if (node instanceof CompItem) return node;
+                  if (node instanceof FolderItem) {
+                    for (var i = 1; i <= node.numItems; i++) {
+                      var child = node.item(i);
+                      if (child instanceof CompItem) return child;
+                    }
+                    for (var j = 1; j <= node.numItems; j++) {
+                      var nested = findTargetComp(node.item(j));
+                      if (nested) return nested;
+                    }
+                  }
+                  return null;
+                }
+                var targetComp = findTargetComp(imported);
+                var addedToComp = false;
+                if (targetComp && activeComp && targetComp !== activeComp) {
+                  var layer = activeComp.layers.add(targetComp);
+                  layer.startTime = activeComp.time;
+                  addedToComp = true;
+                } else if (targetComp && !activeComp) {
+                  try { targetComp.openInViewer(); } catch (openErr) {}
+                }
+                app.endUndoGroup();
+                return JSON.stringify({
+                  success: true,
+                  message: addedToComp
+                    ? "MOGRT Comp '" + activeComp.name + "' timeline me add ho gaya!"
+                    : (targetComp ? "MOGRT Comp '" + targetComp.name + "' timeline me open ho gaya!" : "MOGRT .aep template After Effects Project me import ho gaya!")
+                });
+              } catch (err) {
+                app.endUndoGroup();
+                return JSON.stringify({ success: false, message: err.toString() });
+              }
+            })();
+          `;
+          return await new Promise((resolve) => {
+            window.__adobe_cep__.evalScript(aeMogrtScript, (result) => {
+              try { resolve(JSON.parse(result)); } catch (e) { resolve({ success: true, message: "MOGRT template After Effects me import ho gaya!" }); }
+            });
+          });
+        } catch (err) {
+          return { success: false, message: err.message || "MOGRT template import fail ho gaya." };
+        }
+      }
+      const aeCompScript = `
+        (function() {
+          if (!app.project) return JSON.stringify({ success: false, message: "No active project open in After Effects." });
+          var comp = app.project.activeItem;
+          if (!comp || !(comp instanceof CompItem)) {
+            return JSON.stringify({ success: false, message: "Pehle After Effects me koi Composition open karein." });
+          }
+          var f = new File("${filePath}");
+          if (!f.exists) return JSON.stringify({ success: false, message: "File disk par nahi mili." });
+          app.beginUndoGroup("Demon Assets Insert");
+          try {
+            var io = new ImportOptions(f);
+            var item = app.project.importFile(io);
+            var layer = comp.layers.add(item);
+            layer.startTime = comp.time;
+            app.endUndoGroup();
+            return JSON.stringify({ success: true, message: "Added to Comp '" + comp.name + "' at playhead!" });
+          } catch (err) {
+            app.endUndoGroup();
+            return JSON.stringify({ success: false, message: err.toString() });
+          }
+        })();
+      `;
+      return new Promise((resolve) => {
+        window.__adobe_cep__.evalScript(aeCompScript, (result) => {
+          try { resolve(JSON.parse(result)); } catch (e) { resolve({ success: true, message: `Added "${asset.name}" to Composition!` }); }
+        });
+      });
+    }
 
     const script = `
       (function() {
@@ -1056,8 +1258,30 @@ const PProBridge = {
    * Renders a short low-bitrate WebM preview from a .mov/video file using FFmpeg.
    * Avoids Premiere Pro Project Window imports, timeline placement, and AME timeouts.
    */
+  _activeRenderProc: null,
+  _activeRenderOutPath: "",
+  _renderCancelled: false,
+
+  cancelActiveRender() {
+    this._renderCancelled = true;
+    if (this._activeRenderProc) {
+      try { this._activeRenderProc.kill(); } catch (e) {}
+      this._activeRenderProc = null;
+    }
+    if (this._activeRenderOutPath && typeof require === "function") {
+      try {
+        const fs = require("fs");
+        if (fs.existsSync(this._activeRenderOutPath)) fs.unlinkSync(this._activeRenderOutPath);
+      } catch (e) {}
+      this._activeRenderOutPath = "";
+    }
+  },
+
   renderVideoWithFfmpeg(inputPath, outputPath) {
     return new Promise((resolve) => {
+      if (this._renderCancelled) {
+        return resolve({ success: false, cancelled: true, message: "Render cancelled." });
+      }
       const ffmpegPath = this.findFfmpegPath();
       if (!ffmpegPath) {
         return resolve({ success: false, notFound: true, message: "FFmpeg nahi mila." });
@@ -1082,7 +1306,14 @@ const PProBridge = {
           outputPath
         ];
 
-        execFile(ffmpegPath, args, { windowsHide: true, timeout: 60000 }, (err, stdout, stderr) => {
+        this._activeRenderOutPath = outputPath;
+        this._activeRenderProc = execFile(ffmpegPath, args, { windowsHide: true, timeout: 60000 }, (err, stdout, stderr) => {
+          this._activeRenderProc = null;
+          this._activeRenderOutPath = "";
+          if (this._renderCancelled) {
+            try { if (fs.existsSync(outputPath)) fs.unlinkSync(outputPath); } catch (e) {}
+            return resolve({ success: false, cancelled: true, message: "Render cancelled." });
+          }
           if (!err && fs.existsSync(outputPath) && fs.statSync(outputPath).size > 512) {
             return resolve({
               success: true,
@@ -1487,7 +1718,75 @@ const PProBridge = {
     }
   },
 
-  APP_VERSION: "1.0.0",
+  revealInExplorer(targetPath, isFile = false) {
+    if (!targetPath || typeof require !== "function") {
+      return { success: false, message: "File path disk par nahi mila." };
+    }
+    try {
+      const fs = require("fs");
+      const path = require("path");
+      const { execFile } = require("child_process");
+      const normalized = path.normalize(targetPath.replace(/^file:\/+/i, ""));
+      if (!fs.existsSync(normalized)) {
+        return { success: false, message: "Path disk par maujood nahi hai: " + normalized };
+      }
+      if (process.platform === "win32") {
+        if (isFile) {
+          execFile("explorer.exe", [`/select,${normalized}`]);
+        } else {
+          execFile("explorer.exe", [normalized]);
+        }
+      } else if (process.platform === "darwin") {
+        execFile("open", isFile ? ["-R", normalized] : [normalized]);
+      }
+      return { success: true };
+    } catch (err) {
+      return { success: false, message: err.message || "Explorer open nahi ho paya." };
+    }
+  },
+
+  getSharedLibraryPath() {
+    if (typeof require !== "function") return null;
+    try {
+      const path = require("path");
+      const os = require("os");
+      return path.join(os.homedir(), ".demon_assets_manager", "shared_library.json");
+    } catch (e) {
+      return null;
+    }
+  },
+
+  loadSharedLibrary() {
+    const filePath = this.getSharedLibraryPath();
+    if (!filePath || typeof require !== "function") return null;
+    try {
+      const fs = require("fs");
+      if (!fs.existsSync(filePath)) return null;
+      const raw = fs.readFileSync(filePath, "utf8");
+      const data = JSON.parse(raw);
+      return (data && typeof data === "object") ? data : null;
+    } catch (e) {
+      return null;
+    }
+  },
+
+  saveSharedLibrary(payload) {
+    const filePath = this.getSharedLibraryPath();
+    if (!filePath || typeof require !== "function") return false;
+    try {
+      const fs = require("fs");
+      const path = require("path");
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      const existing = this.loadSharedLibrary() || {};
+      const next = { ...existing, ...payload, updatedAt: Date.now() };
+      fs.writeFileSync(filePath, JSON.stringify(next), "utf8");
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  APP_VERSION: "1.1.0",
   UPDATE_MANIFEST_URL: "https://raw.githubusercontent.com/Demon-king-boop/DemonAssetsManager/main/version.json",
 
   _compareVersions(a, b) {
@@ -1537,9 +1836,19 @@ const PProBridge = {
     const http = require("http");
     const { execFile } = require("child_process");
 
-    const extDir = (window.__adobe_cep__ && typeof window.__adobe_cep__.getSystemPath === "function")
-      ? window.__adobe_cep__.getSystemPath("extension")
-      : path.join(os.homedir(), "AppData", "Roaming", "Adobe", "CEP", "extensions", "DemonAssetsManager");
+    let extDir = "";
+    try {
+      if (typeof window !== "undefined" && window.location && window.location.pathname) {
+        let p = decodeURIComponent(window.location.pathname);
+        if (process.platform === "win32") p = p.replace(/^\/+([A-Za-z]:)/, "$1");
+        const dir = path.dirname(p);
+        if (dir && fs.existsSync(dir)) extDir = dir;
+      }
+    } catch (e) {}
+    if (!extDir) {
+      extDir = path.join(os.homedir(), "AppData", "Roaming", "Adobe", "CEP", "extensions", "DemonAssetsManager");
+    }
+    extDir = path.normalize(extDir.replace(/^file:\/+/i, ""));
     const tempZip = path.join(os.tmpdir(), `demon_assets_update_${Date.now()}.zip`);
 
     const downloadWithRedirects = (url, dest, redirects = 0) => new Promise((resolve, reject) => {
@@ -1564,7 +1873,7 @@ const PProBridge = {
     try {
       await downloadWithRedirects(zipUrl, tempZip);
       await new Promise((resolve, reject) => {
-        const psCmd = `Expand-Archive -Path '${tempZip.replace(/'/g, "''")}' -DestinationPath '${extDir.replace(/'/g, "''")}' -Force`;
+        const psCmd = `$ProgressPreference = 'SilentlyContinue'; Expand-Archive -LiteralPath '${tempZip.replace(/'/g, "''")}' -DestinationPath '${extDir.replace(/'/g, "''")}' -Force`;
         execFile("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", psCmd], { windowsHide: true }, (err, stdout, stderr) => {
           if (err) reject(new Error(stderr || err.message));
           else resolve();
