@@ -109,6 +109,56 @@ const PProBridge = {
   },
 
   /**
+   * Prompts user to select ONE or MULTIPLE folders from their hard drive
+   */
+  async selectFolders() {
+    if (this.isCEP) {
+      // CEP showOpenDialogEx(allowMultipleSelection=true, chooseDirectory=true) supports Ctrl/Shift multi-folder selection natively
+      try {
+        if (window.cep && window.cep.fs && window.cep.fs.showOpenDialogEx) {
+          const res = window.cep.fs.showOpenDialogEx(true, true, "Select Assets Folder(s)", "", []);
+          if (res && res.err === 0 && Array.isArray(res.data) && res.data.length > 0) {
+            return res.data.filter(Boolean).map(p => ({
+              name: p.split(/[\\/]/).pop(),
+              fullPath: p,
+              isCEP: true
+            }));
+          }
+          if (res && res.err === 0) return []; // User cancelled
+        }
+      } catch (ex) {
+        console.warn("[PProBridge] showOpenDialogEx multi-folder error:", ex);
+      }
+      try {
+        if (window.__adobe_cep__ && window.__adobe_cep__.showOpenDialog) {
+          const res = window.__adobe_cep__.showOpenDialog(true, true, "Select Assets Folder(s)", "", []);
+          let paths = [];
+          if (typeof res === "string") {
+            try {
+              const parsed = JSON.parse(res);
+              if (Array.isArray(parsed)) paths = parsed;
+              else if (parsed && Array.isArray(parsed.data)) paths = parsed.data;
+            } catch (e) {
+              if (res.trim()) paths = [res.trim()];
+            }
+          } else if (Array.isArray(res)) {
+            paths = res;
+          }
+          return paths.filter(Boolean).map(p => ({
+            name: p.split(/[\\/]/).pop(),
+            fullPath: p,
+            isCEP: true
+          }));
+        }
+      } catch (e) {
+        console.warn("[PProBridge] __adobe_cep__.showOpenDialog multi-folder error:", e);
+      }
+    }
+    const single = await this.selectFolder();
+    return single ? [single] : [];
+  },
+
+  /**
    * Prompts user to select a folder from their hard drive
    */
   async selectFolder() {
@@ -1062,6 +1112,31 @@ const PProBridge = {
   },
 
   /**
+   * Builds a lightweight 320x180 H.264 .epr preset in temp dir from a built-in Premiere .epr
+   */
+  buildFast320x180Preset(basePresetPath) {
+    try {
+      if (!basePresetPath || typeof require !== "function") return basePresetPath;
+      const fs = require("fs");
+      const path = require("path");
+      const os = require("os");
+      const fastPath = path.join(os.tmpdir(), "demon_preview_320x180_v1.epr");
+      if (fs.existsSync(fastPath) && fs.statSync(fastPath).size > 1024) {
+        return fastPath;
+      }
+      let xml = fs.readFileSync(basePresetPath, "utf8");
+      const wRe = /(<ParamIdentifier>ADBEVideoWidth<\/ParamIdentifier>[\s\S]*?<ParamValue>)\d+(<\/ParamValue>)/;
+      const hRe = /(<ParamIdentifier>ADBEVideoHeight<\/ParamIdentifier>[\s\S]*?<ParamValue>)\d+(<\/ParamValue>)/;
+      if (wRe.test(xml) && hRe.test(xml)) {
+        xml = xml.replace(wRe, "$1320$2").replace(hRe, "$1180$2");
+        fs.writeFileSync(fastPath, xml, "utf8");
+        return fastPath;
+      }
+    } catch (e) { }
+    return basePresetPath;
+  },
+
+  /**
    * Finds a built-in H.264 .epr export preset on Windows/Mac for Premiere Pro
    */
   findH264Preset() {
@@ -1082,14 +1157,20 @@ const PProBridge = {
           const h264Dir = path.join(adobeDir, d, "MediaIO", "systempresets", sub);
           if (fs.existsSync(h264Dir)) {
             const files = fs.readdirSync(h264Dir);
+            const mobile480 = files.find(f => f.toLowerCase().includes("mobile device 480p sd wide"));
+            if (mobile480) return this.buildFast320x180Preset(path.join(h264Dir, mobile480));
+            const yt480 = files.find(f => f.toLowerCase().includes("youtube 480p sd wide"));
+            if (yt480) return this.buildFast320x180Preset(path.join(h264Dir, yt480));
+            const any480 = files.find(f => /480p?\s+sd\s+wide/i.test(f));
+            if (any480) return this.buildFast320x180Preset(path.join(h264Dir, any480));
             const matchLow = files.find(f => f.toLowerCase().includes("match source") && f.toLowerCase().includes("low"));
-            if (matchLow) return path.join(h264Dir, matchLow);
+            if (matchLow) return this.buildFast320x180Preset(path.join(h264Dir, matchLow));
             const matchMed = files.find(f => f.toLowerCase().includes("match source") && f.toLowerCase().includes("medium"));
-            if (matchMed) return path.join(h264Dir, matchMed);
+            if (matchMed) return this.buildFast320x180Preset(path.join(h264Dir, matchMed));
             const matchHigh = files.find(f => f.toLowerCase().includes("match source") && f.toLowerCase().includes("high"));
-            if (matchHigh) return path.join(h264Dir, matchHigh);
+            if (matchHigh) return this.buildFast320x180Preset(path.join(h264Dir, matchHigh));
             const anyEpr = files.find(f => f.toLowerCase().endsWith(".epr"));
-            if (anyEpr) return path.join(h264Dir, anyEpr);
+            if (anyEpr) return this.buildFast320x180Preset(path.join(h264Dir, anyEpr));
           }
         }
       }
@@ -1291,6 +1372,7 @@ const PProBridge = {
         const { execFile } = require("child_process");
         const args = [
           "-y",
+          "-hwaccel", "auto",
           "-i", inputPath,
           "-t", "2",
           "-vf", "scale=240:-2:force_original_aspect_ratio=decrease,format=yuv420p",
@@ -1353,6 +1435,69 @@ const PProBridge = {
   },
 
   /**
+   * Fast pure-Node ZIP extractor for embedded thumb.mp4 / preview.mp4 inside a .mogrt file
+   */
+  extractEmbeddedMp4FromMogrt(mogrtPath, outPath) {
+    try {
+      if (typeof require !== "function") return false;
+      const fs = require("fs");
+      const zlib = require("zlib");
+      const buf = fs.readFileSync(mogrtPath);
+      // Locate End of Central Directory (0x06054b50)
+      let eocdOffset = -1;
+      const minOff = Math.max(0, buf.length - 65557);
+      for (let i = buf.length - 22; i >= minOff; i--) {
+        if (buf.readUInt32LE(i) === 0x06054b50) {
+          eocdOffset = i;
+          break;
+        }
+      }
+      if (eocdOffset < 0) return false;
+
+      const cdSize = buf.readUInt32LE(eocdOffset + 12);
+      const cdOffset = buf.readUInt32LE(eocdOffset + 16);
+      let pos = cdOffset;
+      const cdEnd = Math.min(buf.length, cdOffset + cdSize);
+
+      let bestEntry = null;
+      while (pos + 46 <= cdEnd) {
+        if (buf.readUInt32LE(pos) !== 0x02014b50) break;
+        const compMethod = buf.readUInt16LE(pos + 10);
+        const compSize = buf.readUInt32LE(pos + 20);
+        const uncompSize = buf.readUInt32LE(pos + 24);
+        const nameLen = buf.readUInt16LE(pos + 28);
+        const extraLen = buf.readUInt16LE(pos + 30);
+        const commentLen = buf.readUInt16LE(pos + 32);
+        const localHeaderOffset = buf.readUInt32LE(pos + 42);
+        const name = buf.toString("utf8", pos + 46, pos + 46 + nameLen);
+        pos += 46 + nameLen + extraLen + commentLen;
+
+        if (/\.mp4$/i.test(name) && uncompSize > 1024 && (compMethod === 0 || compMethod === 8)) {
+          const isThumb = /(^|\/)thumb\.mp4$/i.test(name);
+          if (isThumb || !bestEntry) {
+            bestEntry = { compMethod, compSize, localHeaderOffset, isThumb };
+            if (isThumb) break;
+          }
+        }
+      }
+      if (!bestEntry) return false;
+
+      const lh = bestEntry.localHeaderOffset;
+      if (lh + 30 > buf.length || buf.readUInt32LE(lh) !== 0x04034b50) return false;
+      const lhNameLen = buf.readUInt16LE(lh + 26);
+      const lhExtraLen = buf.readUInt16LE(lh + 28);
+      const dataStart = lh + 30 + lhNameLen + lhExtraLen;
+      const compressed = buf.slice(dataStart, dataStart + bestEntry.compSize);
+      const raw = bestEntry.compMethod === 0 ? compressed : zlib.inflateRawSync(compressed);
+      if (!raw || raw.length <= 1024) return false;
+      fs.writeFileSync(outPath, raw);
+      return true;
+    } catch (e) {
+      return false;
+    }
+  },
+
+  /**
    * Renders a short MP4 preview of a .mogrt or .mov file
    */
   async renderMogrtPreview(asset, forceReRender = false) {
@@ -1387,7 +1532,7 @@ const PProBridge = {
       }
 
       const cacheBase = this.getAssetPreviewCacheBase(asset);
-      const previewDurationSec = isMogrtAsset ? 3 : 2;
+      const previewDurationSec = 2;
       const previewOutputName = isMogrtAsset
         ? cacheBase + "_mogrt_preview3s.mp4"
         : cacheBase + "_preview2s_vp8.webm";
@@ -1403,7 +1548,7 @@ const PProBridge = {
         };
       }
 
-      // Fast direct FFmpeg render for .mov / video transitions & overlays (no Premiere Project/Timeline pollution)
+      // Fast direct FFmpeg render for .mov / video transitions & overlays (no Premiere Project/Timeline/Sequence needed)
       if (!isMogrtAsset) {
         const ffRes = await this.renderVideoWithFfmpeg(rawPath, outMp4);
         if (ffRes.success || ffRes.cancelled || this._renderCancelled) {
@@ -1417,6 +1562,16 @@ const PProBridge = {
         if (!this.isCEP || !window.__adobe_cep__) return ffRes;
         try { if (fs.existsSync(outMp4)) fs.unlinkSync(outMp4); } catch (e) { }
         console.warn("[PProBridge] FFmpeg preview failed; trying Premiere encoder fallback:", ffRes.message);
+      } else if (!forceReRender) {
+        // Check if .mogrt already contains an embedded thumb.mp4 / preview .mp4 (renders without needing a Sequence)
+        if (this.extractEmbeddedMp4FromMogrt(rawPath, outMp4) && fs.existsSync(outMp4) && fs.statSync(outMp4).size > 1024) {
+          return {
+            success: true,
+            previewPath: outMp4,
+            previewUrl: "file:///" + outMp4.replace(/\\/g, "/"),
+            message: "Embedded MOGRT preview extracted!"
+          };
+        }
       }
 
       if (this._renderCancelled) {
@@ -1444,30 +1599,9 @@ const PProBridge = {
           if (!app.project) return JSON.stringify({ success: false, message: "No active project open in Premiere Pro." });
           var isMogrtFile = "${escFile}".toLowerCase().slice(-6) === ".mogrt";
           var seq = app.project.activeSequence;
-          var createdTempSeq = false;
-
-          function cleanupTempSeq() {
-            if (createdTempSeq && seq) {
-              try { app.project.deleteSequence(seq); } catch(dEx) {}
-              seq = null;
-            }
-          }
 
           if (isMogrtFile) {
-            if (!seq) {
-              try {
-                seq = app.project.createNewSequence("__DemonTempRender__", "demon_tmp_" + (new Date().getTime()));
-                if (seq) createdTempSeq = true;
-              } catch(seqEx) {}
-              if (!seq && app.project.activeSequence) {
-                seq = app.project.activeSequence;
-                createdTempSeq = true;
-              }
-              if (!seq && app.project.sequences && app.project.sequences.numSequences > 0) {
-                seq = app.project.sequences[0];
-              }
-            }
-            if (!seq) return JSON.stringify({ success: false, message: "Premiere Pro me koi Sequence create ya open nahi ho payi." });
+            if (!seq) return JSON.stringify({ success: false, needsSequence: true, message: "Pehle Premiere Pro me koi Sequence open karein!" });
 
             var origIn = seq.getInPoint();
             var origOut = seq.getOutPoint();
@@ -1479,17 +1613,15 @@ const PProBridge = {
               }
             }
 
-            var startTick = createdTempSeq ? "0" : (seq.end || "0");
+            var startTick = seq.end || "0";
             var clip = null;
             try {
               clip = seq.importMGT("${escFile}", startTick, vTrackIdx, 0);
             } catch(e) {
-              cleanupTempSeq();
               return JSON.stringify({ success: false, message: "MOGRT import error: " + e.toString() });
             }
 
             if (!clip) {
-              cleanupTempSeq();
               return JSON.stringify({ success: false, message: "MOGRT import returned null." });
             }
 
@@ -1507,7 +1639,6 @@ const PProBridge = {
             } catch(ex) {
               try { clip.remove(0, 0); } catch(r) {}
               try { seq.setInPoint(origIn); seq.setOutPoint(origOut); } catch(r) {}
-              cleanupTempSeq();
               var exStr = ex.toString();
               var isUserCancel = /cancel|abort/i.test(exStr);
               return JSON.stringify({ success: false, cancelled: isUserCancel, message: "MOGRT Export error: " + exStr });
@@ -1515,7 +1646,6 @@ const PProBridge = {
 
             try { clip.remove(0, 0); } catch(r) {}
             try { seq.setInPoint(origIn); seq.setOutPoint(origOut); } catch(r) {}
-            cleanupTempSeq();
             return JSON.stringify({ success: true, rendered: true, ok: !!ok });
 
           } else {
@@ -1566,13 +1696,17 @@ const PProBridge = {
           let parsed = null;
           try { parsed = JSON.parse(res); } catch (e) { }
 
-          // If ExtendScript reported failure, return immediately (preserve cancelled flag)
+          // If ExtendScript reported failure, return immediately (preserve cancelled & needsSequence flags)
           if (parsed && !parsed.success) {
             if (parsed.cancelled || /cancel|abort/i.test(parsed.message || "")) {
               try { if (fs.existsSync(outMp4)) fs.unlinkSync(outMp4); } catch (e) { }
               return resolve({ success: false, cancelled: true, message: parsed.message || "Export cancelled in Premiere Pro." });
             }
-            return resolve({ success: false, message: [parsed.message || "ExtendScript error.", ffmpegFailureMessage].filter(Boolean).join(" | ") });
+            return resolve({
+              success: false,
+              needsSequence: !!parsed.needsSequence,
+              message: [parsed.message || "ExtendScript error.", ffmpegFailureMessage].filter(Boolean).join(" | ")
+            });
           }
 
           // For .mov transitions, encodeFile is async — poll disk for up to 90s
@@ -1615,8 +1749,17 @@ const PProBridge = {
               try { if (fs.existsSync(outMp4)) fs.unlinkSync(outMp4); } catch (e) { }
               return resolve({ success: false, cancelled: true, message: "Premiere Pro export cancelled." });
             }
-            // MOGRT: exportAsMediaDirect is synchronous; shrink to 640x360 low-bitrate via FFmpeg if available
+            // MOGRT: exportAsMediaDirect is synchronous; skip FFmpeg second-pass if already <= 1.5MB
             if (fs.existsSync(outMp4) && fs.statSync(outMp4).size > 512) {
+              const outSize = fs.statSync(outMp4).size;
+              if (outSize <= 1572864) {
+                return resolve({
+                  success: true,
+                  previewPath: outMp4,
+                  previewUrl: "file:///" + outMp4.replace(/\\/g, "/"),
+                  message: "Real MOGRT animation preview rendered!"
+                });
+              }
               const tmpSmall = outMp4 + ".tmp.mp4";
               self.renderVideoWithFfmpeg(outMp4, tmpSmall).then((ffRes) => {
                 if (self._renderCancelled || (ffRes && ffRes.cancelled)) {
@@ -1859,7 +2002,7 @@ const PProBridge = {
     }
   },
 
-  APP_VERSION: "1.1.1",
+  APP_VERSION: "1.1.2",
   UPDATE_MANIFEST_URL: "https://raw.githubusercontent.com/Demon-king-boop/DemonAssetsManager/main/version.json",
 
   _compareVersions(a, b) {

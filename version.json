@@ -1,6 +1,6 @@
 {
-  "version": "1.1.1",
-  "notes": "OS Folder Drag-Drop, Heavy Import Crash Fix, Subfolder Reorder, AE MOGRT & Shared Library",
+  "version": "1.1.2",
+  "notes": "Multi-Folder Import, Disk Folder Sync, Cross-Folder Duplicate Protection, Fast 320x180 & GPU MOGRT Render, AE Single-Drop Fix, 1-Click Batch Cancel & Cache Reset Tool",
   "zipUrl": "https://github.com/Demon-king-boop/DemonAssetsManager/releases/latest/download/DemonAssetsManager_Update.zip",
   "installerUrl": "https://github.com/Demon-king-boop/DemonAssetsManager/releases/latest/download/DemonAssetsManager_Setup.exe"
 }
